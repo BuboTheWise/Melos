@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+*.wav
+*.mp3
+*.flac
+melos-workers.json

@@ -1,0 +1,51 @@
+name: melos
+version: 1.0.0
+description: Local-first, genre-agnostic AI music production plugin for Hermes Agent (Melos).
+license: MIT
+author: BuboTheWise
+homepage: https://github.com/BuboTheWise/Melos
+entrypoint: hermes_plugin.tools:register_tools
+provides_tools:
+  - music_render
+  - music_validate
+  - music_doctor
+  - music_library
+  - music_status
+  - music_job
+  - music_jobs
+  - music_cancel
+requires_env:
+  - name: MELOS_WORKER_TOKEN
+    required: false
+    secret: true
+    description: Optional bearer token for dispatching renders to a private LAN/tailnet GPU worker bridge.
+config_schema:
+  type: object
+  additionalProperties: false
+  properties:
+    default_wait_seconds:
+      type: integer
+      default: 120
+      minimum: 0
+      maximum: 600
+    jobs_dir:
+      type: string
+      default: ~/.hermes/melos-jobs
+    library_dir:
+      type: string
+      default: ~/.hermes/melos-library
+    workers_roster_path:
+      type: string
+      default: ~/.hermes/melos-workers.json
+    worker_url:
+      type: string
+      default: ""
+    unload_ollama:
+      type: boolean
+      default: true
+desktop_ui:
+  tool_media_renderer: ui/music_card.js
+  library_tab: ui/library_tab.js
+  styles: ui/styles.css
+  manifest: ui/manifest.json
+dependencies: []

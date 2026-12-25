@@ -174,3 +174,65 @@ def test_cli_verbs_smoke(tmp_path: Path, capsys) -> None:
     )
     _ = json.loads(capsys.readouterr().out)
     assert sp_out.exists()
+
+
+def test_sonic_profile_zip_bundle_roundtrip_tamper_and_opsec(tmp_path, capsys) -> None:
+    """Issue #7: .melos-profile.zip export/import, SHA-256 tamper rejection, and OPSEC checks."""
+    import zipfile
+    import pytest
+    from melos.profiles import export_sonic_profile_bundle, import_sonic_profile_bundle
+
+    sr = 16000
+    t = np.arange(sr * 2, dtype=np.float64) / sr
+    ref_wav = tmp_path / "ref_slice.wav"
+    write_wav(ref_wav, (0.15 * np.sin(2.0 * np.pi * 220.0 * t)).astype(np.float32), sr)
+
+    intent_tpl = tmp_path / "intent.md"
+    intent_tpl.write_text("# Lyric Intent\n\n## Core Thesis\n\nWarm acoustic storytelling.\n", encoding="utf-8")
+
+    bundle = tmp_path / "warm-folk.melos-profile.zip"
+    res = export_sonic_profile_bundle(
+        name="warm-folk",
+        caption_recipe="warm studio acoustic guitar, intimate alto vocal",
+        bundle_path=bundle,
+        license_spdx="CC0-1.0",
+        reference_slice_path=ref_wav,
+        intent_template_path=intent_tpl,
+    )
+    assert bundle.exists()
+    assert res["reference_slice"]["license"] == "CC0-1.0"
+    assert len(res["reference_slice"]["sha256"]) == 64
+
+    # Round-trip import via CLI (--dest-dir)
+    dest = tmp_path / "imported_project"
+    assert cli_main(["profile", "import", str(bundle), "--dest-dir", str(dest), "--json"]) == 0
+    imp = json.loads(capsys.readouterr().out)
+    assert imp["ok"] is True
+    assert (dest / "profile.json").exists()
+    assert (dest / "ref_slice.wav").exists()
+    assert (dest / "intent-template.md").exists()
+
+    # Tampered reference slice must be rejected by SHA-256 check
+    tampered = tmp_path / "tampered.melos-profile.zip"
+    with zipfile.ZipFile(bundle, "r") as zin, zipfile.ZipFile(tampered, "w") as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename == "ref_slice.wav":
+                data = data[:-4] + b"XXXX"
+            zout.writestr(item, data)
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        import_sonic_profile_bundle(tampered, tmp_path / "bad_dest")
+
+    # OPSEC violation (home path / private IP) must be rejected at export
+    with pytest.raises(ValueError, match="OPSEC"):
+        export_sonic_profile_bundle(
+            name="leaked",
+            caption_recipe="warm guitar recorded at " + "/" + "home/" + "alice/studio",
+            bundle_path=tmp_path / "leaked.melos-profile.zip",
+        )
+    with pytest.raises(ValueError, match="OPSEC"):
+        export_sonic_profile_bundle(
+            name="leaked-ip",
+            caption_recipe="warm guitar from " + "192" + ".168.1.50",
+            bundle_path=tmp_path / "leaked2.melos-profile.zip",
+        )

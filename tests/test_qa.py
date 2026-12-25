@@ -126,3 +126,69 @@ def test_evaluate_audio_end_to_end(tmp_path) -> None:
     report = evaluate_audio(wav, vocal_profile="any", target_lufs=-16.0, lufs_tolerance=12.0)
     assert report["vocal_profile"] == "any"
     assert "gates" in report and "hints" in report
+
+
+def test_mixed_sung_female_and_whispered_male_bridge_caught() -> None:
+    """Issue #5: short 3s whispered-male bridge inside sung-female track is caught with timestamps."""
+    sr = 16000
+    sung_pre = _synth_voiced(225.0, duration_s=3.0, sr=sr)
+    whisper_male_bridge = _synth_whisper((380.0, 1080.0, 2100.0), duration_s=3.0, sr=sr)
+    sung_post = _synth_voiced(230.0, duration_s=3.0, sr=sr)
+    mixed = np.concatenate([sung_pre, whisper_male_bridge, sung_post])
+
+    res = check_voice_profile(mixed, sr, vocal_profile="single_female")
+    assert res["status"] == "fail"
+    assert res["whispered_male_windows"] >= 1
+    spans = res["flagged_whispered_male_spans"]
+    assert any(2.0 <= s["start_s"] <= 5.0 and 4.0 <= s["end_s"] <= 7.0 for s in spans)
+
+    # Prescriptive hint must reference the bridge timestamps and melos fix-word
+    hints = build_prescriptive_hints({"voice_profile": res})
+    assert any(
+        h["gate"] == "voice_profile"
+        and h["severity"] == "error"
+        and "melos fix-word --start-s" in h["suggested_command"]
+        for h in hints
+    )
+
+
+def test_single_male_catches_whispered_female_symmetrically() -> None:
+    sr = 16000
+    sung_male = _synth_voiced(110.0, duration_s=3.0, sr=sr)
+    whisper_female = _synth_whisper((760.0, 2150.0, 3250.0), duration_s=3.0, sr=sr)
+    mixed = np.concatenate([sung_male, whisper_female])
+
+    res = check_voice_profile(mixed, sr, vocal_profile="single_male")
+    assert res["status"] == "fail"
+    assert res["whispered_female_windows"] >= 1
+    hints = build_prescriptive_hints({"voice_profile": res})
+    assert any(h["gate"] == "voice_profile" and "melos fix-word" in h["suggested_command"] for h in hints)
+
+
+def test_threshold_override_propagation_from_qa_config(tmp_path) -> None:
+    """Issue #5: qa.* threshold overrides propagate from job/profile config."""
+    sr = 16000
+    wav = tmp_path / "alto.wav"
+    sig = _synth_voiced(180.0, duration_s=2.5, sr=sr)
+    write_wav(wav, sig, sr)
+
+    # Default voiced_male_f0_hz=160 -> 180 Hz passes single_female
+    rep_default = evaluate_audio(
+        wav,
+        vocal_stem=wav,
+        vocal_profile="single_female",
+        lufs_tolerance=20.0,
+    )
+    assert rep_default["gates"]["voice_profile"]["status"] == "pass"
+
+    # Override voiced_male_f0_hz=200 via qa_config -> 180 Hz fails single_female
+    rep_override = evaluate_audio(
+        wav,
+        vocal_stem=wav,
+        lufs_tolerance=20.0,
+        qa_config={"vocal_profile": "single_female", "voiced_male_f0_hz": 200.0},
+    )
+    assert rep_override["gates"]["voice_profile"]["status"] == "fail"
+    assert rep_override["status"] == "fail"
+    assert rep_override["overall"] == "fail"
+    assert rep_override["gates"]["voice_profile"]["thresholds"]["voiced_male_f0_hz"] == 200.0

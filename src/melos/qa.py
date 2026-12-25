@@ -3,8 +3,9 @@
 Features:
 - Pure-numpy acoustic voice-profile check covering BOTH voiced frames (F0 +
   low-band energy + formants) AND whispered/unvoiced active vocal spans
-  (Levinson-Durbin LPC F1/F2/F3 formants + spectral centroid) so unvoiced male
-  whispers cannot slip past a pitch-only gate.
+  (Levinson-Durbin LPC F1/F2/F3 formants + spectral centroid + <300 Hz chest
+  resonance share) so unvoiced whispers cannot slip past a pitch-only gate.
+- Configurable per-job / per-profile qa.* threshold overrides.
 - Register, backing-grit (2-6 kHz), loudness/clipping, north-star similarity,
   edit-integrity, and word-level lyric alignment checks.
 - Prescriptive plain-English hints[] paired with suggested melos CLI commands
@@ -22,6 +23,19 @@ import numpy as np
 
 from melos.audio_io import measure_lufs, read_wav, to_mono
 from melos.schema import DEFAULT_VOCAL_PROFILE, VALID_VOCAL_PROFILES
+
+
+DEFAULT_VOICE_THRESHOLDS: dict[str, float] = {
+    "voiced_male_f0_hz": 160.0,
+    "whisper_male_f1_hz": 520.0,
+    "whisper_male_f2_hz": 1500.0,
+    "whisper_male_f3_hz": 2600.0,
+    "whisper_male_centroid_hz": 1050.0,
+    "whisper_male_low300_share": 0.18,
+    "min_voiced_share": 0.25,
+    "win_s": 2.0,
+    "hop_s": 1.0,
+}
 
 
 def levinson_durbin(r: np.ndarray, order: int) -> np.ndarray:
@@ -127,8 +141,14 @@ def analyze_vocal_windows(
     win_s: float = 2.0,
     hop_s: float = 1.0,
     active_margin_db: float = 26.0,
+    min_voiced_share: float = 0.25,
 ) -> list[dict[str, Any]]:
-    """Extract per-window voiced AND whispered/unvoiced acoustic features."""
+    """Extract per-window voiced AND whispered/unvoiced acoustic features.
+
+    Every active vocal window (including short 2-6 s whispered bridges with
+    voiced_share < min_voiced_share) is evaluated via LPC F1/F2/F3 formants,
+    spectral centroid, and <300 Hz chest-resonance share—never skipped.
+    """
     mono = to_mono(vocal_samples)
     win_n = max(int(win_s * sr), 512)
     hop_n = max(int(hop_s * sr), 256)
@@ -174,7 +194,7 @@ def analyze_vocal_windows(
             if f0 is not None:
                 voiced_count += 1
                 f0_vals.append(f0)
-            # Run LPC formants on ALL active frames (voiced AND whispered/unvoiced!)
+            # Run LPC formants on ALL active frames (voiced AND whispered/unvoiced)
             if total_frames % 2 == 1:
                 fm = lpc_formants(frm, sr, order=lpc_order)
                 if len(fm) >= 1:
@@ -187,11 +207,12 @@ def analyze_vocal_windows(
         voiced_share = voiced_count / max(total_frames, 1)
         cen = spectral_centroid_hz(seg, sr)
 
-        # Low-band energy ratio (80-165 Hz vs 80-4000 Hz)
+        # Low-band energy ratios (80-165 Hz fundamental & 80-300 Hz chest resonance)
         spec_p = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
         freqs = np.fft.rfftfreq(len(seg), d=1.0 / sr)
         band_tot = float(np.sum(spec_p[(freqs >= 80.0) & (freqs <= 4000.0)]) + 1e-12)
         low_share = float(np.sum(spec_p[(freqs >= 80.0) & (freqs < 165.0)]) / band_tot)
+        low_300_share = float(np.sum(spec_p[(freqs >= 80.0) & (freqs < 300.0)]) / band_tot)
 
         f1_med = float(np.median(f1_vals)) if f1_vals else None
         f2_med = float(np.median(f2_vals)) if f2_vals else None
@@ -208,9 +229,10 @@ def analyze_vocal_windows(
                 "end_s": round(end_s, 2),
                 "rms_db": round(db, 2),
                 "voiced_share": round(voiced_share, 3),
-                "is_whispered": voiced_share < 0.25,
+                "is_whispered": voiced_share < min_voiced_share,
                 "f0_median_hz": round(float(np.median(f0_vals)), 1) if f0_vals else None,
                 "low_band_share": round(low_share, 4),
+                "low_band_300_share": round(low_300_share, 4),
                 "centroid_hz": round(cen, 1),
                 "f1_hz": round(f1_med, 1) if f1_med is not None else None,
                 "f2_hz": round(f2_med, 1) if f2_med is not None else None,
@@ -229,6 +251,14 @@ def check_voice_profile(
 ) -> dict[str, Any]:
     """Check voiced AND whispered/unvoiced vocal spans against vocal_profile.
 
+    Supports configurable qa.* threshold overrides:
+      - voiced_male_f0_hz
+      - whisper_male_f1_hz
+      - whisper_male_f2_hz
+      - whisper_male_f3_hz
+      - whisper_male_centroid_hz
+      - whisper_male_low300_share
+      - min_voiced_share
     Defaults to vocal_profile="any" (reported only, never hardcoded to one gender).
     """
     if vocal_profile not in VALID_VOCAL_PROFILES:
@@ -239,15 +269,27 @@ def check_voice_profile(
     if vocal_profile == "instrumental":
         return {"status": "skipped", "detail": "instrumental vocal_profile"}
 
-    t = thresholds or {}
-    voiced_male_f0_hz = float(t.get("voiced_male_f0_hz", 160.0))
-    # Whispered / unvoiced vocal-tract thresholds (adult male tracts have lower F2/F3/centroid)
-    whisper_male_f1_hz = float(t.get("whisper_male_f1_hz", 520.0))
-    whisper_male_f2_hz = float(t.get("whisper_male_f2_hz", 1500.0))
-    whisper_male_f3_hz = float(t.get("whisper_male_f3_hz", 2600.0))
-    whisper_male_centroid_hz = float(t.get("whisper_male_centroid_hz", 1050.0))
+    t = dict(DEFAULT_VOICE_THRESHOLDS)
+    if thresholds:
+        for key in DEFAULT_VOICE_THRESHOLDS:
+            if key in thresholds and thresholds[key] is not None:
+                t[key] = float(thresholds[key])
 
-    windows = analyze_vocal_windows(vocal_samples, sr)
+    voiced_male_f0_hz = t["voiced_male_f0_hz"]
+    whisper_male_f1_hz = t["whisper_male_f1_hz"]
+    whisper_male_f2_hz = t["whisper_male_f2_hz"]
+    whisper_male_f3_hz = t["whisper_male_f3_hz"]
+    whisper_male_centroid_hz = t["whisper_male_centroid_hz"]
+    whisper_male_low300_share = t["whisper_male_low300_share"]
+    min_voiced_share = t["min_voiced_share"]
+
+    windows = analyze_vocal_windows(
+        vocal_samples,
+        sr,
+        win_s=t["win_s"],
+        hop_s=t["hop_s"],
+        min_voiced_share=min_voiced_share,
+    )
     voiced_male_spans: list[dict[str, Any]] = []
     voiced_female_spans: list[dict[str, Any]] = []
     whisper_male_spans: list[dict[str, Any]] = []
@@ -263,11 +305,13 @@ def check_voice_profile(
                 w["classification"] = "voiced_female"
                 voiced_female_spans.append(w)
         else:
-            # Unvoiced / whispered span: classify by vocal-tract formants & centroid
+            # Unvoiced / whispered span: always evaluated via vocal-tract formants,
+            # spectral centroid, and <300 Hz chest-resonance share (never score=None).
             f1 = w.get("f1_hz")
             f2 = w.get("f2_hz")
             f3 = w.get("f3_hz")
             cen = float(w.get("centroid_hz") or 0.0)
+            low300 = float(w.get("low_band_300_share") or 0.0)
             male_votes = 0
             if f1 is not None and f1 < whisper_male_f1_hz:
                 male_votes += 1
@@ -277,6 +321,9 @@ def check_voice_profile(
                 male_votes += 1
             if cen < whisper_male_centroid_hz:
                 male_votes += 1
+            if low300 > whisper_male_low300_share:
+                male_votes += 1
+            w["whisper_male_votes"] = male_votes
             if male_votes >= 3:
                 w["classification"] = "whispered_male"
                 whisper_male_spans.append(w)
@@ -286,6 +333,7 @@ def check_voice_profile(
 
     summary = {
         "vocal_profile": vocal_profile,
+        "thresholds": t,
         "active_windows": len(windows),
         "voiced_male_windows": len(voiced_male_spans),
         "voiced_female_windows": len(voiced_female_spans),
@@ -295,11 +343,25 @@ def check_voice_profile(
             {
                 "start_s": w["start_s"],
                 "end_s": w["end_s"],
+                "f1_hz": w["f1_hz"],
                 "f2_hz": w["f2_hz"],
                 "f3_hz": w["f3_hz"],
                 "centroid_hz": w["centroid_hz"],
+                "low_band_300_share": w["low_band_300_share"],
             }
             for w in whisper_male_spans
+        ],
+        "flagged_whispered_female_spans": [
+            {
+                "start_s": w["start_s"],
+                "end_s": w["end_s"],
+                "f1_hz": w["f1_hz"],
+                "f2_hz": w["f2_hz"],
+                "f3_hz": w["f3_hz"],
+                "centroid_hz": w["centroid_hz"],
+                "low_band_300_share": w["low_band_300_share"],
+            }
+            for w in whisper_female_spans
         ],
         "flagged_voiced_male_spans": [
             {"start_s": w["start_s"], "end_s": w["end_s"], "f0_median_hz": w["f0_median_hz"]}
@@ -396,6 +458,7 @@ def check_register(
             f"register delta F0={delta_f0:+.1f} Hz, high-note share={delta_high:+.3f}"
         ),
     }
+
 
 def check_backing_grit(
     backing_samples: np.ndarray,
@@ -500,7 +563,6 @@ def check_lyrics_alignment(
     for tw in target_words or []:
         norm_tw = re.sub(r"[^a-z0-9']", "", tw.lower())
         if norm_tw and norm_tw not in hyp_words:
-            # Find nearest position in transcript to suggest an approximate timestamp
             nearest_t = hyp_tokens[0]["start"] if hyp_tokens else 0.0
             nearest_heard = hyp_tokens[0]["word"] if hyp_tokens else ""
             if norm_tw in ref_words and hyp_tokens:
@@ -588,41 +650,90 @@ def check_north_star_similarity(
 
 
 def build_prescriptive_hints(gates: dict[str, dict[str, Any]]) -> list[dict[str, str]]:
-    """Turn raw QA gate results into actionable plain-English hints for small models."""
+    """Turn raw QA gate results into actionable plain-English hints for small models.
+
+    Every failing Tier 1 gate emits at least one structured entry:
+      {"gate", "severity", "message", "suggested_command"}
+    """
     hints: list[dict[str, str]] = []
 
     vp = gates.get("voice_profile", {})
     if vp.get("status") == "fail":
-        for span in vp.get("flagged_whispered_male_spans", []):
+        profile = vp.get("vocal_profile", "any")
+        before_count = len(hints)
+        if profile == "single_female":
+            for span in vp.get("flagged_whispered_male_spans", []):
+                hints.append(
+                    {
+                        "gate": "voice_profile",
+                        "severity": "error",
+                        "message": (
+                            f"Whispered/unvoiced male formant signature detected at "
+                            f"{span['start_s']:.1f}s-{span['end_s']:.1f}s "
+                            f"(F2={span.get('f2_hz')} Hz, F3={span.get('f3_hz')} Hz, "
+                            f"centroid={span.get('centroid_hz')} Hz)."
+                        ),
+                        "suggested_command": (
+                            "melos fix-word --start-s "
+                            f"{span['start_s']:.2f} --end-s {span['end_s']:.2f}"
+                        ),
+                    }
+                )
+            for span in vp.get("flagged_voiced_male_spans", []):
+                hints.append(
+                    {
+                        "gate": "voice_profile",
+                        "severity": "error",
+                        "message": (
+                            f"Voiced male vocal span detected at "
+                            f"{span['start_s']:.1f}s-{span['end_s']:.1f}s "
+                            f"(median F0={span.get('f0_median_hz')} Hz)."
+                        ),
+                        "suggested_command": (
+                            "melos cover-sweep --job job.json (anchor with a verified female reference slice)"
+                        ),
+                    }
+                )
+        elif profile == "single_male":
+            for span in vp.get("flagged_whispered_female_spans", []):
+                hints.append(
+                    {
+                        "gate": "voice_profile",
+                        "severity": "error",
+                        "message": (
+                            f"Whispered/unvoiced female formant signature detected at "
+                            f"{span['start_s']:.1f}s-{span['end_s']:.1f}s "
+                            f"(F2={span.get('f2_hz')} Hz, F3={span.get('f3_hz')} Hz, "
+                            f"centroid={span.get('centroid_hz')} Hz)."
+                        ),
+                        "suggested_command": (
+                            "melos fix-word --start-s "
+                            f"{span['start_s']:.2f} --end-s {span['end_s']:.2f}"
+                        ),
+                    }
+                )
+            for span in vp.get("flagged_voiced_female_spans", []):
+                hints.append(
+                    {
+                        "gate": "voice_profile",
+                        "severity": "error",
+                        "message": (
+                            f"Voiced female vocal span detected at "
+                            f"{span['start_s']:.1f}s-{span['end_s']:.1f}s "
+                            f"(median F0={span.get('f0_median_hz')} Hz)."
+                        ),
+                        "suggested_command": (
+                            "melos cover-sweep --job job.json (anchor with a verified male reference slice)"
+                        ),
+                    }
+                )
+        if len(hints) == before_count:
             hints.append(
                 {
                     "gate": "voice_profile",
                     "severity": "error",
-                    "message": (
-                        f"Whispered/unvoiced male formant signature detected at "
-                        f"{span['start_s']:.1f}s-{span['end_s']:.1f}s "
-                        f"(F2={span.get('f2_hz')} Hz, F3={span.get('f3_hz')} Hz, "
-                        f"centroid={span.get('centroid_hz')} Hz)."
-                    ),
-                    "suggested_command": (
-                        "melos fix-word --start-s "
-                        f"{span['start_s']:.2f} --end-s {span['end_s']:.2f}"
-                    ),
-                }
-            )
-        for span in vp.get("flagged_voiced_male_spans", []):
-            hints.append(
-                {
-                    "gate": "voice_profile",
-                    "severity": "error",
-                    "message": (
-                        f"Voiced male vocal span detected at "
-                        f"{span['start_s']:.1f}s-{span['end_s']:.1f}s "
-                        f"(median F0={span.get('f0_median_hz')} Hz)."
-                    ),
-                    "suggested_command": (
-                        "melos cover-sweep --job job.json (anchor with a verified reference slice)"
-                    ),
+                    "message": str(vp.get("detail") or "voice profile gate failed"),
+                    "suggested_command": "melos cover-sweep --job job.json",
                 }
             )
 
@@ -655,6 +766,22 @@ def build_prescriptive_hints(gates: dict[str, dict[str, Any]]) -> list[dict[str,
                 ),
                 "suggested_command": (
                     "melos cover-sweep --job job.json (lower audio_cover_strength or use vocal-only stem splice)"
+                ),
+            }
+        )
+
+    ns = gates.get("north_star_similarity", {})
+    if ns.get("status") == "fail":
+        hints.append(
+            {
+                "gate": "north_star_similarity",
+                "severity": "error",
+                "message": (
+                    f"North-star spectral similarity {ns.get('similarity')} fell below "
+                    f"{ns.get('min_similarity', 0.85)}."
+                ),
+                "suggested_command": (
+                    "melos cover-sweep --job job.json (raise audio_cover_strength or lock 30s reference_audio)"
                 ),
             }
         )
@@ -700,7 +827,7 @@ def build_prescriptive_hints(gates: dict[str, dict[str, Any]]) -> list[dict[str,
                     f"Loudness/peak out of bounds ({loud.get('integrated_lufs')} LUFS, "
                     f"TP {loud.get('true_peak_dbtp')} dBTP)."
                 ),
-                "suggested_command": "Re-master with pure linear gain to target_lufs and -1.0 dBTP ceiling.",
+                "suggested_command": "melos run --job job.json (linear master to target_lufs and -1.0 dBTP)",
             }
         )
 
@@ -716,6 +843,19 @@ def build_prescriptive_hints(gates: dict[str, dict[str, Any]]) -> list[dict[str,
                 "suggested_command": "melos fix-word (use vocal-only stem splice so original backing stays untouched)",
             }
         )
+
+    # Catch-all invariant: every failing gate must produce a hint
+    hinted_gates = {h["gate"] for h in hints}
+    for gate_name, g in gates.items():
+        if g.get("status") == "fail" and gate_name not in hinted_gates:
+            hints.append(
+                {
+                    "gate": gate_name,
+                    "severity": "error",
+                    "message": str(g.get("detail") or f"Gate '{gate_name}' failed"),
+                    "suggested_command": "melos qa <audio.wav> --json",
+                }
+            )
 
     return hints
 
@@ -736,50 +876,89 @@ def evaluate_audio(
     target_words: list[str] | None = None,
     edit_source: str | Path | None = None,
     edit_window: tuple[float, float] | None = None,
+    qa_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run all Tier 1 deterministic gates and return a structured report with hints[]."""
+    cfg = dict(qa_config or {})
+    effective_vocal_profile = str(cfg.get("vocal_profile", vocal_profile))
+    effective_lufs_tol = float(cfg.get("lufs_tolerance", lufs_tolerance))
+    max_tp = float(cfg.get("max_true_peak_dbtp", -1.0))
+
     mix, sr = read_wav(audio_path)
     gates: dict[str, dict[str, Any]] = {}
 
     gates["loudness"] = check_loudness_clipping(
-        audio_path, target_lufs=target_lufs, tolerance_lufs=lufs_tolerance
+        audio_path,
+        target_lufs=target_lufs,
+        tolerance_lufs=effective_lufs_tol,
+        max_true_peak_dbtp=max_tp,
     )
 
     if vocal_stem is not None:
         v_samples, v_sr = read_wav(vocal_stem)
-        gates["voice_profile"] = check_voice_profile(v_samples, v_sr, vocal_profile=vocal_profile)
+        gates["voice_profile"] = check_voice_profile(
+            v_samples, v_sr, vocal_profile=effective_vocal_profile, thresholds=cfg
+        )
         nv_samples = read_wav(north_vocal)[0] if north_vocal is not None else None
-        gates["register"] = check_register(v_samples, v_sr, north_vocal=nv_samples)
+        gates["register"] = check_register(
+            v_samples,
+            v_sr,
+            north_vocal=nv_samples,
+            high_hz=float(cfg.get("register_high_hz", 380.0)),
+            max_delta_share=float(cfg.get("register_max_delta_share", 0.05)),
+            max_f0_delta_hz=float(cfg.get("register_max_f0_delta_hz", 15.0)),
+        )
     else:
-        gates["voice_profile"] = check_voice_profile(mix, sr, vocal_profile=vocal_profile)
+        gates["voice_profile"] = check_voice_profile(
+            mix, sr, vocal_profile=effective_vocal_profile, thresholds=cfg
+        )
         gates["register"] = check_register(mix, sr)
 
     if backing_stem is not None:
         b_samples, b_sr = read_wav(backing_stem)
         nb_samples = read_wav(north_backing)[0] if north_backing is not None else None
-        gates["backing_grit"] = check_backing_grit(b_samples, b_sr, north_backing=nb_samples)
+        gates["backing_grit"] = check_backing_grit(
+            b_samples,
+            b_sr,
+            north_backing=nb_samples,
+            max_rel_drop=float(cfg.get("backing_max_rel_drop", 0.25)),
+        )
 
     if north_star is not None:
         ns_samples, _ = read_wav(north_star)
-        gates["north_star_similarity"] = check_north_star_similarity(mix, ns_samples, sr)
+        gates["north_star_similarity"] = check_north_star_similarity(
+            mix,
+            ns_samples,
+            sr,
+            min_similarity=float(cfg.get("min_north_star_similarity", 0.85)),
+        )
 
     if transcript_words is not None and (target_lyrics or target_words):
         gates["lyrics"] = check_lyrics_alignment(
-            transcript_words, target_lyrics or " ".join(target_words or []), target_words=target_words
+            transcript_words,
+            target_lyrics or " ".join(target_words or []),
+            target_words=target_words,
+            min_coverage=float(cfg.get("min_lyric_coverage", 0.85)),
         )
 
     if edit_source is not None and edit_window is not None:
         es_samples, _ = read_wav(edit_source)
         gates["edit_integrity"] = check_edit_integrity(
-            es_samples, mix, sr, edit_window[0], edit_window[1]
+            es_samples,
+            mix,
+            sr,
+            edit_window[0],
+            edit_window[1],
+            min_corr=float(cfg.get("edit_min_corr", 0.98)),
         )
 
-    failed = [k for k, v in gates.items() if v.get("status") == "fail"]
+    failed = [name for name, g in gates.items() if g.get("status") == "fail"]
     hints = build_prescriptive_hints(gates)
     return {
         "status": "fail" if failed else "pass",
-        "vocal_profile": vocal_profile,
+        "overall": "fail" if failed else "pass",
         "failed_gates": failed,
+        "vocal_profile": effective_vocal_profile,
         "gates": gates,
         "hints": hints,
     }

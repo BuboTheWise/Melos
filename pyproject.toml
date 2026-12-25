@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "melos"
-version = "0.1.0"
+version = "1.0.0"
 description = "Local-first, genre-agnostic AI music production framework: declarative jobs, deterministic QA, provenance, and studio CLI."
 readme = "README.md"
 license = { text = "MIT" }
@@ -31,5 +31,5 @@ where = ["src"]
 melos = ["pins.json"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 testpaths = ["tests"]

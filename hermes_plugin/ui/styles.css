@@ -1,0 +1,23 @@
+.melos-music-card {
+  background: #14171f;
+  color: #e6ebf5;
+  border: 1px solid #2a3142;
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+.melos-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.melos-meta { color: #9aa5b8; font-size: 0.85em; margin-left: 8px; }
+.melos-badge { font-size: 0.78em; padding: 2px 8px; border-radius: 999px; }
+.melos-badge-pass { background: #16422c; color: #7ef0b3; }
+.melos-badge-fail { background: #4a1c1c; color: #ff9c9c; }
+.melos-waveform { height: 28px; background: #1f2533; border-radius: 6px; cursor: pointer; overflow: hidden; margin-bottom: 10px; }
+.melos-waveform-progress { height: 100%; width: 0%; background: #4c8dff; }
+.melos-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.melos-controls button, .melos-controls select { background: #232a3a; color: #e6ebf5; border: 1px solid #354057; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.melos-lyrics { margin-top: 10px; max-height: 160px; overflow-y: auto; font-size: 0.9em; color: #b8c2d6; }
+.melos-lyric-active { color: #ffffff; font-weight: 600; }
+.melos-hidden { display: none; }
+.melos-library { padding: 12px; color: #e6ebf5; }
+.melos-library-list { list-style: none; padding: 0; }
+.melos-library-item { padding: 8px 10px; border-bottom: 1px solid #2a3142; cursor: pointer; }

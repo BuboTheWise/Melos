@@ -14,7 +14,7 @@ FORBIDDEN_PATTERNS = [
     re.compile(r"\b(?:cthugha|glaux|otus|nyarlathotep|yog-sothoth)\b", re.IGNORECASE),
 ]
 
-SCAN_DIRS = ("src", "tests", "skills", "docs")
+SCAN_DIRS = ("src", "tests", "skills", "docs", "hermes_plugin")
 SCAN_FILES = ("README.md", "AGENTS.md", "pyproject.toml")
 
 
@@ -24,7 +24,7 @@ def test_repo_wide_opsec_clean() -> None:
     for d in SCAN_DIRS:
         p = REPO_ROOT / d
         if p.exists():
-            files.extend(x for x in p.rglob("*") if x.is_file() and x.suffix in {".py", ".md", ".toml", ".json", ".yaml"})
+            files.extend(x for x in p.rglob("*") if x.is_file() and x.suffix in {".py", ".md", ".toml", ".json", ".yaml", ".js", ".css"})
 
     violations: list[str] = []
     for f in files:

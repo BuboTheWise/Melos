@@ -21,7 +21,10 @@ from melos.analyze import (
 from melos.audio_io import read_wav, write_wav
 from melos.bootstrap import bootstrap
 from melos.doctor import run_doctor
-from melos.profiles import export_sonic_profile, import_sonic_profile
+from melos.critic import DEFAULT_CRITIC_MODEL, run_audio_critic
+from melos.intent import init_lyric_intent, validate_lyric_intent
+from melos.orchestrator import plan_routing
+from melos.profiles import export_sonic_profile, export_sonic_profile_bundle, import_sonic_profile
 from melos.provenance import verify_manifest
 from melos.qa import evaluate_audio
 from melos.runner import run_cover_sweep, run_fix_word, run_job
@@ -133,6 +136,11 @@ def _cmd_qa(args: argparse.Namespace) -> int:
         if transcript_words is None and cached["words"]:
             transcript_words = cached["words"]
 
+    qa_config: dict[str, Any] | None = None
+    if args.qa_config:
+        raw_cfg = json.loads(Path(args.qa_config).read_text(encoding="utf-8"))
+        qa_config = dict(raw_cfg.get("qa") or raw_cfg) if isinstance(raw_cfg, dict) else None
+
     with vram_handoff(enabled=args.unload_ollama) as handoff:
         report = evaluate_audio(
             args.audio,
@@ -147,7 +155,17 @@ def _cmd_qa(args: argparse.Namespace) -> int:
             transcript_words=transcript_words,
             target_lyrics=lyrics_text,
             target_words=args.target_word or None,
+            qa_config=qa_config,
         )
+        if args.critic_out:
+            report["critic"] = run_audio_critic(
+                report,
+                candidate_path=args.audio,
+                north_star_path=args.north_star,
+                model=args.critic_model,
+                endpoint_url=args.critic_url,
+                out_path=args.critic_out,
+            )
     if analysis_cache_reused:
         report["used_cached_analysis"] = True
     if args.unload_ollama:
@@ -247,32 +265,98 @@ def _cmd_cover_sweep(args: argparse.Namespace) -> int:
     _emit(payload, args.json)
     return 0 if payload.get("ok") else 2
 
-
 def _cmd_verify(args: argparse.Namespace) -> int:
     report = verify_manifest(args.manifest, base_dir=args.base_dir)
     _emit(report, args.json)
     return 0 if report["ok"] else 2
 
 
-def _cmd_profile_export(args: argparse.Namespace) -> int:
-    profile = export_sonic_profile(
-        name=args.name,
-        caption_recipe=args.caption,
-        analysis_path=args.analysis,
-        vocal_profile=args.vocal_profile,
-        target_lufs=args.target_lufs,
-        license_spdx=args.license,
-        reference_slice_name=args.reference_slice,
-        description=args.description,
-        out_path=args.out,
+def _cmd_route(args: argparse.Namespace) -> int:
+    job_path = Path(args.job)
+    job = json.loads(job_path.read_text(encoding="utf-8"))
+    errors = validate_job(job)
+    if errors:
+        _emit({"ok": False, "errors": errors}, args.json)
+        return 2
+    try:
+        plan = plan_routing(job, roster_path=args.roster)
+    except ValueError as exc:
+        _emit({"ok": False, "error": str(exc)}, args.json)
+        return 2
+    plan["ok"] = True
+    plan["dry_run"] = bool(args.dry_run)
+    _emit(plan, args.json)
+    return 0
+
+
+def _cmd_intent_init(args: argparse.Namespace) -> int:
+    res = init_lyric_intent(
+        args.track_dir,
+        title=args.title,
+        thesis=args.thesis,
+        overwrite=args.overwrite,
     )
-    _emit(profile, args.json)
+    res["ok"] = True
+    _emit(res, args.json)
+    return 0
+
+
+def _cmd_intent_validate(args: argparse.Namespace) -> int:
+    errors = validate_lyric_intent(args.intent_file)
+    payload = {"ok": len(errors) == 0, "errors": errors}
+    _emit(payload, args.json)
+    return 0 if payload["ok"] else 2
+
+
+def _cmd_profile_export(args: argparse.Namespace) -> int:
+    try:
+        if args.bundle:
+            result = export_sonic_profile_bundle(
+                name=args.name,
+                caption_recipe=args.caption,
+                bundle_path=args.bundle,
+                analysis_path=args.analysis,
+                vocal_profile=args.vocal_profile,
+                target_lufs=args.target_lufs,
+                license_spdx=args.license,
+                reference_slice_path=args.reference_slice_file,
+                intent_template_path=args.intent_template,
+                description=args.description,
+            )
+            _emit({"ok": True, **result}, args.json)
+            return 0
+        if not args.out:
+            _emit({"ok": False, "error": "Provide --out <sonic-profile.json> or --bundle <out.melos-profile.zip>"}, args.json)
+            return 2
+        profile = export_sonic_profile(
+            name=args.name,
+            caption_recipe=args.caption,
+            analysis_path=args.analysis,
+            vocal_profile=args.vocal_profile,
+            target_lufs=args.target_lufs,
+            license_spdx=args.license,
+            reference_slice_name=args.reference_slice,
+            description=args.description,
+            out_path=args.out,
+        )
+    except (ValueError, FileNotFoundError) as exc:
+        _emit({"ok": False, "error": str(exc)}, args.json)
+        return 2
+    _emit({"ok": True, "name": profile["name"], "out": Path(args.out).name}, args.json)
     return 0
 
 
 def _cmd_profile_import(args: argparse.Namespace) -> int:
-    res = import_sonic_profile(args.profile, args.dest_dir)
-    _emit(res, args.json)
+    dest_dir = args.dest_dir_flag or args.dest_dir
+    if not dest_dir:
+        _emit({"ok": False, "error": "Provide dest_dir or --dest-dir"}, args.json)
+        return 2
+    try:
+        res = import_sonic_profile(args.profile, dest_dir)
+    except (ValueError, FileNotFoundError) as exc:
+        _emit({"ok": False, "error": str(exc)}, args.json)
+        return 2
+    _emit({"ok": True, **res}, args.json)
     return 0
 
 
@@ -352,6 +436,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_qa.add_argument("--lyrics-file", help="Path to target lyrics text file")
     p_qa.add_argument("--words-json", help="Path to Whisper word timestamps JSON")
     p_qa.add_argument("--target-word", action="append", help="Specific word to verify (repeatable)")
+    p_qa.add_argument("--qa-config", help="Optional job.json or profile.json with qa.* threshold overrides")
+    p_qa.add_argument("--critic-out", help="Optional path to write Tier 2 critic.json")
+    p_qa.add_argument("--critic-model", default=DEFAULT_CRITIC_MODEL)
+    p_qa.add_argument("--critic-url", help="Optional OpenAI-compatible multimodal critic endpoint URL")
     p_qa.add_argument("--unload-ollama", action="store_true")
     p_qa.add_argument("--json", action="store_true")
     p_qa.set_defaults(func=_cmd_qa)
@@ -406,10 +494,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_vf.add_argument("--json", action="store_true")
     p_vf.set_defaults(func=_cmd_verify)
 
+    p_rt = sub.add_parser("route", help="Compute an Adaptive Orchestrator routing plan (Mode C).")
+    p_rt.add_argument("job", help="Path to melos-job/1 JSON")
+    p_rt.add_argument("--roster", help="Path to melos-workers/1 JSON (default: ~/.hermes/melos-workers.json)")
+    p_rt.add_argument("--dry-run", action="store_true")
+    p_rt.add_argument("--json", action="store_true")
+    p_rt.set_defaults(func=_cmd_route)
+
+    p_int = sub.add_parser("intent", help="Scaffold or validate structured Lyric Intent & Liner Notes.")
+    isub = p_int.add_subparsers(dest="intent_cmd", required=True)
+    p_ii = isub.add_parser("init", help="Create lyrics/intent.md template in a track directory.")
+    p_ii.add_argument("track_dir", help="Track directory")
+    p_ii.add_argument("--title", default="Untitled Track")
+    p_ii.add_argument("--thesis", default="Summarize the central message and emotional arc of this track.")
+    p_ii.add_argument("--overwrite", action="store_true")
+    p_ii.add_argument("--json", action="store_true")
+    p_ii.set_defaults(func=_cmd_intent_init)
+    p_iv = isub.add_parser("validate", help="Validate an intent.md file.")
+    p_iv.add_argument("intent_file", help="Path to intent.md")
+    p_iv.add_argument("--json", action="store_true")
+    p_iv.set_defaults(func=_cmd_intent_validate)
+
     p_prof = sub.add_parser("profile", help="Export or import portable Sonic Profiles.")
     psub = p_prof.add_subparsers(dest="profile_cmd", required=True)
 
-    p_pe = psub.add_parser("export", help="Export a shareable melos-sonic-profile/1 JSON.")
+    p_pe = psub.add_parser("export", help="Export a shareable melos-sonic-profile/1 JSON or .melos-profile.zip bundle.")
     p_pe.add_argument("--name", required=True)
     p_pe.add_argument("--caption", required=True)
     p_pe.add_argument("--analysis", help="Optional analysis.json for target baselines")
@@ -417,14 +526,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_pe.add_argument("--target-lufs", type=float, default=-16.0)
     p_pe.add_argument("--license", default="CC0-1.0")
     p_pe.add_argument("--reference-slice", help="Optional relative filename of CC0/self-recorded slice")
+    p_pe.add_argument("--reference-slice-file", help="Path to CC0/self-recorded <=30s WAV to package in --bundle")
+    p_pe.add_argument("--intent-template", help="Optional intent.md template to include in --bundle")
     p_pe.add_argument("--description", default="")
-    p_pe.add_argument("--out", required=True)
+    p_pe.add_argument("--out", help="Output path for standalone sonic-profile.json")
+    p_pe.add_argument("--bundle", help="Output path for portable .melos-profile.zip bundle")
     p_pe.add_argument("--json", action="store_true")
     p_pe.set_defaults(func=_cmd_profile_export)
 
-    p_pi = psub.add_parser("import", help="Import a Sonic Profile into a song project directory.")
-    p_pi.add_argument("profile", help="Path to sonic-profile.json")
-    p_pi.add_argument("dest_dir", help="Destination song project directory")
+    p_pi = psub.add_parser("import", help="Import a Sonic Profile (.json or .melos-profile.zip) into a song project directory.")
+    p_pi.add_argument("profile", help="Path to sonic-profile.json or .melos-profile.zip")
+    p_pi.add_argument("dest_dir", nargs="?", help="Destination song project directory")
+    p_pi.add_argument("--dest-dir", dest="dest_dir_flag", help="Destination song project directory")
     p_pi.add_argument("--json", action="store_true")
     p_pi.set_defaults(func=_cmd_profile_import)
 
