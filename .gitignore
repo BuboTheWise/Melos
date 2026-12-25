@@ -1,0 +1,40 @@
+# Python
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local caches and model weights
+.cache/
+models/
+checkpoints/
+*.safetensors
+*.ckpt
+*.gguf
+
+# Audio artifacts and render work directories
+*.wav
+*.flac
+*.aiff
+*.ogg
+renders/
+outputs/
+production/
+**/stems/
+**/.qa-*/
+**/.qa-work-*/
+**/stitch/
+
+# Local worker roster (OPSEC: host names); must never be committed
+melos-workers.json
+**/melos-workers.json
+
+# Editor and OS noise
+.DS_Store
+*.swp
