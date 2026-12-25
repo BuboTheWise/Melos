@@ -204,12 +204,15 @@ def build_style_job(
     mode: str = "text2music",
     src_audio: str | None = None,
     vocal_profile: str | None = None,
+    duration_s: float | None = None,
 ) -> dict[str, Any]:
     """Build one valid melos-job/1 for a style, seed, and lyrics text."""
     vp = vocal_profile or _vocal_profile_of(style)
     part: dict[str, Any] = {"id": "full", "lyrics": lyrics}
     if mode == "cover":
         part["src_audio"] = str(src_audio)
+    if duration_s is not None:
+        part["duration_s"] = float(duration_s)
     job: dict[str, Any] = {
         "schema": JOB_SCHEMA,
         "job_id": f"style-sweep-{style['id']}-s{seed}",
@@ -305,6 +308,7 @@ def style_sweep(
     unload_ollama: bool = False,
     roster_path: str | Path | None = None,
     device: str = "auto",
+    duration_s: float | None = None,
     backend: Any = None,
 ) -> dict[str, Any]:
     """Build, plan, and optionally render one job per selected style and seed."""
@@ -344,6 +348,7 @@ def style_sweep(
                 mode=mode,
                 src_audio=str(Path(src_audio).resolve()) if src_audio else None,
                 vocal_profile=vocal_profile,
+                duration_s=duration_s,
             )
             errors = validate_job(job)
             if errors:

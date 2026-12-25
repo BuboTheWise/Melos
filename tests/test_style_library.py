@@ -202,3 +202,26 @@ def test_wheel_includes_style_library(tmp_path: Path) -> None:
     with zipfile.ZipFile(wheels[0]) as zf:
         names = [n for n in zf.namelist() if n.startswith("melos/data/styles/") and n.endswith(".json")]
     assert len(names) == 12
+
+
+def test_style_sweep_quick_builtin_test_lyrics(tmp_path, capsys):
+    import json
+    from melos.cli import main
+
+    rc = main([
+        "style-sweep",
+        "--quick",
+        "--profiles", "dark-techno-electroclash,electro-industrial-grit",
+        "--out-dir", str(tmp_path / "quick-sweep"),
+        "--dry-run",
+        "--json",
+    ])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["task_count"] == 2
+    job_file = tmp_path / "quick-sweep" / "jobs" / "dark-techno-electroclash-s101.job.json"
+    if not job_file.exists():
+        job_file = next((tmp_path / "quick-sweep" / "jobs").glob("dark-techno-electroclash*.json"))
+    job = json.loads(job_file.read_text(encoding="utf-8"))
+    assert "How now, brown cow? Unique New York!" in job["parts"][0]["lyrics"]
+    assert job["parts"][0]["duration_s"] == 30.0

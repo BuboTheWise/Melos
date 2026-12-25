@@ -28,7 +28,7 @@ melos = "melos.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-melos = ["pins.json", "data/styles/*.json"]
+melos = ["pins.json", "data/styles/*.json", "data/*.txt"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]

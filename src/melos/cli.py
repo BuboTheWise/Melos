@@ -385,9 +385,21 @@ def _cmd_profile_list(args: argparse.Namespace) -> int:
 
 
 def _cmd_style_sweep(args: argparse.Namespace) -> int:
+    lyrics_path = args.lyrics
+    duration_s = args.duration
+    if args.quick:
+        if not lyrics_path:
+            lyrics_path = str(Path(__file__).resolve().parent / "data" / "diction-test-lyrics.txt")
+        if duration_s is None:
+            duration_s = 30.0
+    elif args.test_lyrics:
+        lyrics_path = str(Path(__file__).resolve().parent / "data" / "diction-test-lyrics.txt")
+    if not lyrics_path:
+        _emit({"ok": False, "error": "pass --lyrics <file>, --test-lyrics, or --quick"}, args.json)
+        return 2
     try:
         report = style_sweep(
-            lyrics_path=args.lyrics,
+            lyrics_path=lyrics_path,
             profiles=args.profiles,
             styles_dir=args.styles_dir,
             vocal_profile=args.vocal_profile,
@@ -399,6 +411,7 @@ def _cmd_style_sweep(args: argparse.Namespace) -> int:
             unload_ollama=args.unload_ollama,
             roster_path=args.roster,
             device=args.device,
+            duration_s=duration_s,
         )
     except ValueError as exc:
         _emit({"ok": False, "error": str(exc)}, args.json)
@@ -609,7 +622,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_pl.set_defaults(func=_cmd_profile_list)
 
     p_ss = sub.add_parser("style-sweep", help="Batch-test lyrics across the Starter Style Library.")
-    p_ss.add_argument("--lyrics", required=True, help="Lyrics text file")
+    p_ss.add_argument("--lyrics", help="Lyrics text file (or pass --test-lyrics / --quick)")
+    p_ss.add_argument("--test-lyrics", action="store_true", help="Use built-in diction test lyrics (How now, brown cow? Unique New York!)")
+    p_ss.add_argument("--duration", type=float, help="Optional target clip duration in seconds for each style job")
+    p_ss.add_argument("--quick", action="store_true", help="Fast 30s style audition using built-in diction test lyrics")
     p_ss.add_argument("--profiles", default="all", help="Comma-separated style ids, or 'all' (default)")
     p_ss.add_argument("--styles-dir", help="Optional custom styles directory merged with the built-in library")
     p_ss.add_argument("--vocal-profile", choices=sorted(VALID_VOCAL_PROFILES), help="Override qa.vocal_profile for every style (e.g. single_female)")
