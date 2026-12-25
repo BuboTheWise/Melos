@@ -1,40 +1,15 @@
 # Python
-.venv*/
-venv/
 __pycache__/
 *.py[cod]
 *.egg-info/
-build/
-dist/
 .pytest_cache/
-.mypy_cache/
-.ruff_cache/
+.venv/
+dist/
+build/
 
-# Local caches and model weights
-.cache/
-models/
-checkpoints/
-*.safetensors
-*.ckpt
-*.gguf
-
-# Audio artifacts and render work directories
-*.wav
-*.flac
-*.aiff
-*.ogg
-renders/
-outputs/
-production/
-**/stems/
-**/.qa-*/
-**/.qa-work-*/
-**/stitch/
-
-# Local worker roster (OPSEC: host names); must never be committed
+# Melos local state (OPS-3: never commit worker rosters or local caches)
 melos-workers.json
-**/melos-workers.json
-
-# Editor and OS noise
-.DS_Store
-*.swp
+.melos/
+*.wav
+*.mp3
+*.flac

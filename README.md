@@ -6,35 +6,50 @@
 
 *Melos* (Greek μέλος) means "song" or "melody". In the hymn, Hermes builds the first lyre on the day he is born and plays it by midday; this project is a tool for making songs, and it is meant to sit alongside Hermes Agent.
 
-**Melos** is an open-source, local-first AI music production framework: a declarative render engine, an automated audio and lyric QA gate, verifiable provenance manifests, and a native Hermes Agent plugin. It runs standalone on any Linux machine with a supported GPU (or on CPU), and it is planned as an optional empowerment module for [Project Pithos](https://github.com/BuboTheWise/Pithos).
+**Melos** is an open-source, local-first AI music production framework: a declarative render engine, an automated audio and lyric QA gate, verifiable provenance manifests, portable Shareable Sonic Profiles, and a native Hermes Agent plugin. It is designed to empower the lowest common denominator first—so a standalone 16 GB unified-memory box running a small ~9B model can drive the full studio workflow via deterministic CLI verbs, prescriptive QA hints, and automatic VRAM handoff—while scaling up seamlessly on workstation GPUs. It is also planned as an optional empowerment module for [Project Pithos](https://github.com/BuboTheWise/Pithos).
 
-Melos is **genre-agnostic, artist-agnostic, and vocal-profile-agnostic**. Genre, mood, vocal constraints, key, tempo, loudness targets, reference audio, and QA thresholds belong to each user's song project, in its profile and `job.json` files. They are never hardcoded in Melos.
+Melos is **genre-agnostic, artist-agnostic, and vocal-profile-agnostic**. Genre, mood, vocal constraints, key, tempo, loudness targets, reference audio, and QA thresholds belong to each user's song project, in its profile and `job.json` files. They are never hardcoded in Melos (`qa.vocal_profile` defaults to `"any"`).
 
 ## Status
 
-**Spec and requirements stub.** This repository currently holds only the general specification and requirements:
+**v0.1 core CLI + QA + provenance migrated.** The OPSEC-scrubbed, genre-agnostic Python package (`src/melos/`), studio CLI verbs, Hermes skill stub (`skills/melos/SKILL.md`), and automated `pytest` suite are live on `main`:
 
 - [docs/SPEC.md](docs/SPEC.md): architecture specification
 - [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md): testable requirements
 - [AGENTS.md](AGENTS.md): guidelines for autonomous development agents
+- [skills/melos/SKILL.md](skills/melos/SKILL.md): small-model-friendly Hermes studio playbook
 
-No code or tools have been migrated yet. The core CLI tools and the Hermes plugin will be added after an OPSEC audit of the existing tooling. Until then, nothing here is installable or runnable.
+## Quick start
 
-## What Melos is planned to do
+```bash
+pip install -e .
+melos doctor --json
+melos validate job.json --json
+melos analyze north-star.wav --out-dir ./cache --json
+melos qa candidate.wav --vocal-stem vocals.wav --north-star north-star.wav --json
+melos verify manifest.json --json
+```
 
-- **Declarative jobs.** A `job.json` describes a render: `text2music` generation, `cover` conditioning on reference audio, surgical `repaint` edits of a phrase or time window, multi-variant sweeps, and beat-aligned splicing.
-- **Local rendering.** ACE-Step 1.5 on NVIDIA CUDA, AMD ROCm, or a CPU fallback, with no mandatory cloud APIs.
-- **Automated QA.** Whisper word-level lyric and enunciation checks, acoustic voice-profile, register, and backing-texture checks built without Meta or Google models, loudness (LUFS) and clipping checks, and an optional local multimodal critic such as Qwen-Omni.
-- **Verifiable provenance.** Each render records the model checkpoint, seed, prompt and lyrics hashes, QA metrics, and the output SHA-256, so a result can be traced and reproduced.
-- **Adaptive execution.** An orchestrator runs locally by default and can fan heavy sweeps out to free peer GPU workers through Hermes Kanban cards, falling back to local execution automatically.
-- **Hermes integration.** A native Hermes plugin and a Hermes Desktop Music Card with waveform seek, loop, synced Whisper lyrics, local `ffmpeg` export, and a Music Library tab.
+## Studio CLI verbs
+
+Every verb supports `--json` for deterministic automation by local LLM agents:
+
+- `melos doctor`: read-only preflight (Python, `ffmpeg`/`ffprobe`, audio packages, Ollama VRAM handoff reachability, offline flags).
+- `melos validate <job.json>`: validates `melos-job/1` schemas, positive-only captions, and LIC-2 model policy (zero Meta/Facebook or Google models).
+- `melos analyze <audio>`: pre-calculates and caches `analysis.json` (beat grid, silent-gap map, per-section F0/formant/grit baselines, word timestamps) so constrained hosts never re-analyze the north star.
+- `melos qa <audio>`: Tier 1 deterministic QA gate (voiced + whispered/unvoiced LPC formant voice-profile check, register, backing grit, loudness/clipping, north-star similarity, edit integrity, word-level lyrics) with prescriptive plain-English `hints[]`.
+- `melos fix-word`: vocal-only stem splice (`inst_exact = src_mix - src_vocal`, linear RMS match, raised-cosine fades) so original backing stays untouched.
+- `melos tighten-gap`: beat-locked silent-gap tightening using cached `analysis.json`.
+- `melos cover-sweep`: validates and plans multi-variant cover sweeps with optional `--unload-ollama` VRAM handoff.
+- `melos verify <manifest.json>`: recomputes SHA-256 hashes for outputs and QA artifacts.
+- `melos profile export` / `import`: portable **Shareable Sonic Profiles** (`melos-sonic-profile/1`) to share a sound recipe and acoustic baselines without copyrighted audio or personal metadata.
 
 ## Separation of concerns
 
 | Melos (this repository) | A song project (a separate data repository) |
 |---|---|
 | Engine, QA gate, provenance, CLI, Hermes plugin | `job.json` files, lyrics, profiles, reference audio, renders |
-| Song-agnostic defaults | Per-project `vocal_profile`, genre, style, and QA rules |
+| Song-agnostic defaults (`vocal_profile: "any"`) | Per-project `vocal_profile`, genre, style, and QA rules |
 
 ## License
 

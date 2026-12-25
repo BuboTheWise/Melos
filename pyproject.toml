@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "melos"
+version = "0.1.0"
+description = "Local-first, genre-agnostic AI music production framework: declarative jobs, deterministic QA, provenance, and studio CLI."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "BuboTheWise", email = "bubo.the.wise@gmail.com" }]
+dependencies = [
+  "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+audio = ["scipy>=1.11", "librosa>=0.10", "soundfile>=0.12"]
+whisper = ["faster-whisper>=1.0"]
+separator = ["audio-separator>=0.20"]
+style = ["torch>=2.1", "transformers>=4.40"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+melos = "melos.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

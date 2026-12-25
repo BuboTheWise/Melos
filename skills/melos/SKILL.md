@@ -1,0 +1,33 @@
+---
+name: melos
+description: Drive the Melos local AI music studio CLI (analyze, qa, fix-word, tighten-gap, cover-sweep, profile export/import) cleanly on 16 GB APUs and workstations.
+---
+
+# Melos Studio Skill
+
+Use the high-level deterministic `melos` CLI verbs with `--json`. Never improvise raw `ffmpeg` filter graphs or sample math when a `melos` verb exists.
+
+## 16 GB Unified-Memory Rule
+
+On ~16 GB unified-memory hosts (APUs), pass `--unload-ollama` on heavy passes (`analyze`, `qa`, `fix-word`, `cover-sweep`) so Melos frees local LLM VRAM before loading audio models.
+
+## Feedback-to-Command Playbook
+
+| User Listening Feedback | Action |
+|---|---|
+| New north star chosen | `melos analyze <north_star.wav> --out-dir <cache_dir> --json` (run once; reuse `analysis.json`) |
+| Check a candidate render | `melos qa <candidate.wav> --vocal-stem <voc.wav> --north-star <ns.wav> --vocal-profile <profile> --json` — read `hints[]` and run the suggested command |
+| Single word slurred or mispronounced | `melos fix-word --src-mix <mix.wav> --src-vocal <voc.wav> --patch-vocal <patch.wav> --analysis <analysis.json> --word <word> --out <out.wav> --json` |
+| Awkward long silence / false ending | `melos tighten-gap --audio <mix.wav> --analysis <analysis.json> --target-gap-s 1.0 --out <out.wav> --json` |
+| Wrong voice in whispered bridge or register too bright/poppy | Run `melos qa --json` to confirm exact span and F0/formant drift, then update `job.json` with a register-matched 30s `reference_audio` slice and run `melos cover-sweep --job job.json --json` |
+| Validate before rendering | `melos validate job.json --json` |
+| Verify output provenance | `melos verify manifest.json --json` |
+| Share a sound with others | `melos profile export --name <name> --caption "<positive caption>" --analysis <analysis.json> --out <name>.sonic.json --json` |
+| Start from a community sound | `melos profile import <name>.sonic.json --dest-dir <project_dir> --json` |
+
+## Rules
+
+- Captions are **positive-only** (no negations like "no", "not", "without", "never").
+- `qa.vocal_profile` defaults to `"any"`; only constrain it when the user's project asks for `single_female`, `single_male`, `duet`, or `instrumental`.
+- Never use Meta/Facebook or Google models or derivatives.
+- Never write personal names, usernames, local home paths, or private hostnames into manifests, jobs, or Sonic Profiles.
