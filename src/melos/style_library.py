@@ -36,6 +36,15 @@ BUILTIN_STYLES_DIR = Path(__file__).resolve().parent / "data" / "styles"
 STYLE_SWEEP_SCHEMA = "melos-style-sweep/1"
 DEFAULT_SEEDS = (101,)
 VALID_SWEEP_MODES = frozenset({"text2music", "cover"})
+# Profile qa.* limits copied into style-sweep jobs so profile-driven gates run.
+STYLE_QA_CARRY_KEYS = (
+    "max_voiced_duty",
+    "max_median_phrase_s",
+    "max_within_phrase_semitones",
+    "min_backing_percussive_ratio",
+    "phrase_bridge_gap_s",
+    "phrase_min_s",
+)
 
 
 def _profile_id(data: dict[str, Any], path: Path) -> str:
@@ -233,6 +242,11 @@ def build_style_job(
         job["target_lufs"] = style["target_lufs"]
     if mode == "cover":
         job["audio_cover_strength"] = 0.6
+    style_qa = style.get("qa")
+    if isinstance(style_qa, dict):
+        for key in STYLE_QA_CARRY_KEYS:
+            if style_qa.get(key) is not None:
+                job["qa"][key] = style_qa[key]
     return job
 
 

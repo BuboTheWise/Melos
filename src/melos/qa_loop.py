@@ -48,6 +48,10 @@ BRIDGE_GENDER_MISMATCH = "BRIDGE_GENDER_MISMATCH"
 TRAILING_SILENCE_LONG = "TRAILING_SILENCE_LONG"
 CLIPPING_OR_SEAM = "CLIPPING_OR_SEAM"
 VOCAL_FORMANT_MISMATCH = "VOCAL_FORMANT_MISMATCH"
+VOCAL_TOO_CONTINUOUS = "VOCAL_TOO_CONTINUOUS"
+PHRASE_TOO_LONG = "PHRASE_TOO_LONG"
+MELODY_TOO_BOUNCY = "MELODY_TOO_BOUNCY"
+BACKING_NOT_PERCUSSIVE = "BACKING_NOT_PERCUSSIVE"
 RENDER_FAILED = "RENDER_FAILED"
 QA_GATE_FAILED = "QA_GATE_FAILED"
 
@@ -58,6 +62,10 @@ FAILURE_PRIORITY = [
     LYRIC_RECALL_LOW,
     LYRIC_QA_UNAVAILABLE,
     BRIDGE_GENDER_MISMATCH,
+    VOCAL_TOO_CONTINUOUS,
+    PHRASE_TOO_LONG,
+    MELODY_TOO_BOUNCY,
+    BACKING_NOT_PERCUSSIVE,
     CLIPPING_OR_SEAM,
     TRAILING_SILENCE_LONG,
     RENDER_FAILED,
@@ -72,10 +80,16 @@ SWAP_REFERENCE_ANCHOR = "swap_reference_anchor"
 TRIM_SILENCE = "trim_silence"
 FORBID_LARGE_DSP_PITCH_SHIFT = "forbid_large_dsp_pitch_shift"
 REMASTER_LINEAR = "remaster_linear"
+SHORTEN_LYRIC_LINES = "shorten_lyric_lines_and_add_rests"
+FLATTEN_DELIVERY_CAPTION = "flatten_delivery_caption"
+PUNCH_BACKING_CAPTION = "punch_backing_caption"
 
 LOW_REGISTER_PHRASE = "low grounded chest-voice register, warm low alto delivery"
 PROMINENCE_PHRASE = "upfront prominent lead vocal, crisp clear diction, every lyric line sung in order"
 NATURAL_TIMBRE_PHRASE = "natural unprocessed human vocal timbre, consistent vocal tract resonance"
+CLIPPED_PHRASE_PHRASE = "short clipped vocal phrases, clear rests between lines, sparse vocal phrasing"
+FLAT_DELIVERY_PHRASE = "flat deadpan chant-like delivery on a steady pitch, dry close-mic vocal"
+PUNCH_BACKING_PHRASE = "dry staccato mechanical drums, tight punchy bass, short distorted guitar stabs"
 
 DEFAULT_MAX_ATTEMPTS = 3
 DEFAULT_MAX_ABOVE_380 = 0.10
@@ -176,12 +190,15 @@ def detect_clipping_or_seam(mix: np.ndarray, sr: int) -> dict[str, Any]:
 
 
 def _default_analyzer(audio: Path, work: Path, separate: bool, transcribe: bool) -> dict[str, Any]:
-    out: dict[str, Any] = {"vocal_stem": None, "words": None, "notes": []}
+    out: dict[str, Any] = {"vocal_stem": None, "backing_stem": None, "words": None, "notes": []}
     if separate:
         with vram_handoff(enabled=True):
             sep = separate_stems(audio, work)
         if sep.get("status") == "cached" and sep.get("vocals"):
             out["vocal_stem"] = work / str(sep["vocals"])
+            backing = sep.get("no_vocals") or sep.get("backing") or sep.get("instrumental")
+            if backing and (work / str(backing)).is_file():
+                out["backing_stem"] = work / str(backing)
         else:
             out["notes"].append(f"stem separation {sep.get('status')}: vocal gates run on the mix")
     if transcribe:
@@ -224,11 +241,14 @@ def evaluate_candidate(
             master_wav, work_dir, separate=separate and not instrumental, transcribe=bool(lyrics) and not instrumental
         )
     vocal_stem = analysis.get("vocal_stem")
+    backing_stem = analysis.get("backing_stem")
     words = analysis.get("words")
+    backing_ok = backing_stem is not None and Path(backing_stem).is_file()
 
     tier1 = evaluate_audio(
         master_wav,
         vocal_stem=vocal_stem,
+        backing_stem=backing_stem if backing_ok else None,
         vocal_profile=str(qa_cfg.get("vocal_profile", "any")),
         target_lufs=float(job.get("target_lufs", -16.0)),
         qa_config=qa_cfg,
@@ -304,11 +324,29 @@ def evaluate_candidate(
     if cs_fail:
         codes.append(CLIPPING_OR_SEAM)
 
+    phr = tier1["gates"].get("phrasing_punch")
+    if phr is not None:
+        checks["phrasing_punch"] = {
+            k: phr.get(k)
+            for k in (
+                "status",
+                "failure_codes",
+                "voiced_duty",
+                "median_phrase_s",
+                "median_within_phrase_semitones",
+                "backing_percussive_ratio",
+                "backing_source",
+                "limits",
+            )
+        }
+        if phr.get("status") == "fail":
+            codes.extend(phr.get("failure_codes", []))
+
     # Other Tier 1 failures (north star, grit, edit integrity, loudness level)
     other = [
         g
         for g in tier1.get("failed_gates", [])
-        if g not in {"vocal_naturalness", "voice_profile", "loudness"}
+        if g not in {"vocal_naturalness", "voice_profile", "loudness", "phrasing_punch"}
     ]
     if "loudness" in tier1.get("failed_gates", []) and not tp_fail:
         other.append("loudness")
@@ -360,6 +398,12 @@ def remediation_for(code: str, state: dict[str, Any]) -> list[str]:
         return [TRIM_SILENCE]
     if code == CLIPPING_OR_SEAM:
         return [REMASTER_LINEAR, REROLL_SEED]
+    if code in {VOCAL_TOO_CONTINUOUS, PHRASE_TOO_LONG}:
+        return [SHORTEN_LYRIC_LINES, REROLL_SEED]
+    if code == MELODY_TOO_BOUNCY:
+        return [FLATTEN_DELIVERY_CAPTION, REROLL_SEED]
+    if code == BACKING_NOT_PERCUSSIVE:
+        return [PUNCH_BACKING_CAPTION, REROLL_SEED]
     return [REROLL_SEED]
 
 
@@ -374,6 +418,22 @@ HINTS = {
     CLIPPING_OR_SEAM: "Clipping or a splice seam was detected. Re-master linearly or re-splice the vocal stem with melos fix-word.",
     RENDER_FAILED: "The render failed. Check melos doctor --json.",
     QA_GATE_FAILED: "Another Tier 1 gate failed. Read tier1.hints for the exact gate.",
+    VOCAL_TOO_CONTINUOUS: (
+        "The vocal sings almost continuously. Shorten lyric lines to 4-7 words, add instrumental "
+        "rests between lines, and tighten the caption toward clipped phrases with space between lines."
+    ),
+    PHRASE_TOO_LONG: (
+        "Vocal phrases run too long. Split long lines into short 4-7 word bursts separated by rests, "
+        "and ask for short clipped phrasing in the caption."
+    ),
+    MELODY_TOO_BOUNCY: (
+        "Pitch moves too much inside phrases (sing-song melody). Tighten the caption toward flat "
+        "deadpan chant-like delivery on a steady pitch, and keep lines short."
+    ),
+    BACKING_NOT_PERCUSSIVE: (
+        "The backing lacks percussive punch. Tighten the caption toward dry staccato mechanical "
+        "drums, tight punchy bass, and short distorted guitar stabs."
+    ),
 }
 
 
@@ -569,6 +629,12 @@ def run_qa_loop(
             state["reference_audio"] = low_register_reference
         if TRIM_SILENCE in actions:
             state["trim_silence"] = True
+        if SHORTEN_LYRIC_LINES in actions:
+            state["caption"] = _append_phrase(state["caption"], CLIPPED_PHRASE_PHRASE)
+        if FLATTEN_DELIVERY_CAPTION in actions:
+            state["caption"] = _append_phrase(state["caption"], FLAT_DELIVERY_PHRASE)
+        if PUNCH_BACKING_CAPTION in actions:
+            state["caption"] = _append_phrase(state["caption"], PUNCH_BACKING_PHRASE)
 
     best = passing or max(attempts, key=lambda a: (a.get("score", -1e9), -a["attempt"]))
     shipped: str | None = None

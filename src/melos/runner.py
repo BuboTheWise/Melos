@@ -325,6 +325,7 @@ def run_job(
         lufs_tolerance=lufs_tol,
         edit_source=repaint_src_for_qa,
         edit_window=repaint_win_for_qa,
+        qa_config=qa_cfg,
     )
     qa_path = od / "qa.json"
     qa_path.write_text(json.dumps(qa_report, indent=2) + "\n", encoding="utf-8")

@@ -869,6 +869,22 @@ def build_prescriptive_hints(gates: dict[str, dict[str, Any]]) -> list[dict[str,
             }
         )
 
+    phr = gates.get("phrasing_punch", {})
+    if phr.get("status") == "fail":
+        for code, hint in zip(phr.get("failure_codes", []), phr.get("remediation", [])):
+            hints.append(
+                {
+                    "gate": "phrasing_punch",
+                    "code": code,
+                    "severity": "error",
+                    "message": f"{phr.get('detail')}. {hint}",
+                    "suggested_command": (
+                        "melos produce job.json --json (shorten lines to 4-7 words, add rests, "
+                        "caption dry staccato drums and flat deadpan delivery, next seed)"
+                    ),
+                }
+            )
+
     # Catch-all invariant: every failing gate must produce a hint
     hinted_gates = {h["gate"] for h in hints}
     for gate_name, g in gates.items():
@@ -949,6 +965,27 @@ def evaluate_audio(
         nat["status"] = "reported"
         nat["detail"] += " (require_natural_vocals=false: reported only)"
     gates["vocal_naturalness"] = nat
+
+    # Optional, profile-driven phrasing / percussive-punch gate.
+    from melos.phrasing import check_phrasing_and_punch, derive_backing
+
+    phr_vocal, phr_sr = (v_samples, v_sr) if vocal_stem is not None else (mix, sr)
+    if backing_stem is not None:
+        phr_backing, phr_bsr = read_wav(backing_stem)
+        phr_source = "backing_stem"
+    else:
+        phr_backing, phr_source = derive_backing(mix, v_samples if vocal_stem is not None else None)
+        phr_bsr = sr
+    gates["phrasing_punch"] = check_phrasing_and_punch(
+        phr_vocal,
+        phr_sr,
+        cfg,
+        backing=phr_backing,
+        backing_sr=phr_bsr,
+        backing_source=phr_source,
+    )
+    if gates["phrasing_punch"]["status"] == "skipped":
+        del gates["phrasing_punch"]
 
     if backing_stem is not None:
         b_samples, b_sr = read_wav(backing_stem)

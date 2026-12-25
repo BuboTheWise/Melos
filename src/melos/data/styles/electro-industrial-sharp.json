@@ -1,0 +1,63 @@
+{
+  "schema": "melos-sonic-profile/1",
+  "id": "electro-industrial-sharp",
+  "name": "Electro-Industrial Sharp",
+  "genre": "electro-industrial",
+  "mood": "cold, tense, confrontational",
+  "bpm": 120,
+  "keyscale": "E minor",
+  "alternate_keyscales": ["D minor"],
+  "target_lufs": -13.0,
+  "caption": "Dark mechanical industrial drums, staccato distorted guitar stabs, tight punchy bass, dry close-mic consonant-forward low alto female vocal, short clipped phrases with clear rests between lines, flat deadpan chant-like delivery on a steady pitch, irregular jagged line lengths",
+  "caption_recipe": "Dark mechanical industrial drums, staccato distorted guitar stabs, tight punchy bass, dry close-mic consonant-forward low alto female vocal, short clipped phrases with clear rests between lines, flat deadpan chant-like delivery on a steady pitch, irregular jagged line lengths",
+  "vocal_profile": "any",
+  "tags": [
+    "electronic",
+    "industrial",
+    "electro-industrial",
+    "sharp",
+    "staccato",
+    "percussive",
+    "deadpan",
+    "clipped-phrasing"
+  ],
+  "description": "Sharp electro-industrial: dry mechanical drums and staccato guitar stabs under a dry, close-mic, consonant-forward low alto vocal that hits in short clipped phrases with real rests and stays flat and chant-like inside each phrase.",
+  "lyric_guidance": {
+    "words_per_line": [4, 7],
+    "words_per_bar": 3,
+    "phrase_shape": "short jagged lines of uneven length separated by instrumental rests",
+    "rhyme": "irregular or slant rhyme; evenly paired rhyming couplets tend to bounce"
+  },
+  "target_baselines": {
+    "vocal_register": "low alto, dry, consonant-forward",
+    "median_f0_hz": [160, 260],
+    "phrase_duration_s": [1.0, 2.2],
+    "voiced_duty_max": 0.72,
+    "within_phrase_semitones_max": 2.5,
+    "backing_percussive_harmonic_ratio_min": 0.28,
+    "backing_sub_bass_share_below_100hz_max": 0.5,
+    "integrated_lufs": -13.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "baselines": {
+    "vocal_register": "low alto, dry, consonant-forward",
+    "median_f0_hz": [160, 260],
+    "phrase_duration_s": [1.0, 2.2],
+    "voiced_duty_max": 0.72,
+    "within_phrase_semitones_max": 2.5,
+    "backing_percussive_harmonic_ratio_min": 0.28,
+    "backing_sub_bass_share_below_100hz_max": 0.5,
+    "integrated_lufs": -13.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "license": "CC0-1.0",
+  "qa": {
+    "vocal_profile": "any",
+    "style_gates": "off",
+    "max_voiced_duty": 0.72,
+    "max_median_phrase_s": 2.2,
+    "max_within_phrase_semitones": 2.5,
+    "min_backing_percussive_ratio": 0.28
+  },
+  "reference_slice": null
+}

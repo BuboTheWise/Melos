@@ -1,6 +1,6 @@
 # Profiles
 
-The **Starter Style Library** lives in [`../src/melos/data/styles/`](../src/melos/data/styles/) so it is packaged with `pip install melos`. It holds 12 curated, song-agnostic `melos-sonic-profile/1` styles described purely by musical and acoustic traits.
+The **Starter Style Library** lives in [`../src/melos/data/styles/`](../src/melos/data/styles/) so it is packaged with `pip install melos`. It holds 13 curated, song-agnostic `melos-sonic-profile/1` styles described purely by musical and acoustic traits.
 
 List them:
 

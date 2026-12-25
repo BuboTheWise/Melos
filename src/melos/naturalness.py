@@ -16,11 +16,33 @@ This module measures, on voiced windows of a separated vocal stem (pure numpy):
 - periodic modulation roughness of the short-time amplitude envelope near the
   grain / pitch rate (PSOLA or phase-vocoder comb modulation).
 
+Formant features are measured after resampling the analysis signal to
+`natural_analysis_sr` (default 16 kHz), so LPC formant estimates do not drift
+with the file sample rate.
+
+A second indicator targets real singing: a formant-frozen downward shift keeps
+the upper-mid energy (about 700-1600 Hz) of the original higher note while the
+fundamental drops, so the upper-mid band becomes loud relative to the low band
+(about 180-500 Hz). Naturally sung low notes keep most energy in the low band.
+
 A window is a *low-register candidate* when its F0 is at or below
-`natural_low_f0_max_hz` (default 260 Hz). It is flagged when at least
-`natural_min_votes` (default 2) mismatch indicators fire. The gate fails with
-`VOCAL_FORMANT_MISMATCH` when the flagged share of low-register voiced windows
-exceeds `natural_max_mismatch_share` (default 0.25).
+`natural_low_f0_max_hz` (default 260 Hz). Classic mismatch indicators are LPC
+F2 at or above 2100 Hz, a high F2-to-F0 ratio, a high spectral-envelope
+centroid relative to F0, a large share of envelope energy above 2.5 kHz, and
+periodic amplitude-modulation roughness near the pitch rate. A window is
+flagged when either:
+
+- at least `natural_min_votes` (default 2) classic indicators fire and the
+  upper-mid-to-low band ratio is above `natural_min_upper_mid_low_db`
+  (default -3 dB); or
+- the upper-mid-to-low ratio is above that level and at least
+  `natural_band_min_votes` (default 1) classic indicator fires.
+
+Requiring the band-ratio evidence keeps naturally sung low notes, which often
+trip classic indicators through breath and consonant energy, from failing.
+The gate fails with `VOCAL_FORMANT_MISMATCH` when the flagged share of
+low-register voiced windows exceeds `natural_max_mismatch_share`
+(default 0.25).
 
 All thresholds live in `qa.*` and are song-agnostic.
 """
@@ -45,7 +67,14 @@ DEFAULT_NATURALNESS_THRESHOLDS: dict[str, float] = {
     "natural_high_band_hz": 2500.0,
     "natural_max_roughness": 0.45,
     "natural_min_votes": 2.0,
-    "natural_max_mismatch_share": 0.25,
+    "natural_max_mismatch_share": 0.20,
+    "natural_analysis_sr": 16000.0,
+    "natural_upper_mid_low_hz": 700.0,
+    "natural_upper_mid_high_hz": 1600.0,
+    "natural_low_band_low_hz": 180.0,
+    "natural_low_band_high_hz": 500.0,
+    "natural_min_upper_mid_low_db": -3.0,
+    "natural_band_min_votes": 1.0,
     "natural_win_s": 1.0,
     "natural_hop_s": 0.5,
 }
@@ -101,6 +130,29 @@ def modulation_roughness(x: np.ndarray, sr: int, f0: float) -> float:
     return band / total
 
 
+def resample_for_analysis(x: np.ndarray, sr: int, target_sr: int) -> tuple[np.ndarray, int]:
+    """Band-limited FFT resampling (analysis only). Returns (samples, sample_rate)."""
+    if target_sr <= 0 or sr <= target_sr or len(x) < 2:
+        return x, sr
+    n = len(x)
+    m = max(2, int(round(n * target_sr / sr)))
+    spec = np.fft.rfft(x)
+    out = np.zeros(m // 2 + 1, dtype=np.complex128)
+    k = min(len(spec), len(out))
+    out[:k] = spec[:k]
+    y = np.fft.irfft(out, n=m) * (m / n)
+    return y, int(round(sr * m / n))
+
+
+def upper_mid_to_low_db(x: np.ndarray, sr: int, t: dict[str, float]) -> float:
+    """Energy ratio (dB) of the upper-mid band to the low band of one window."""
+    p = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+    f = np.fft.rfftfreq(len(x), d=1.0 / sr)
+    upper = float(np.sum(p[(f >= t["natural_upper_mid_low_hz"]) & (f < t["natural_upper_mid_high_hz"])]))
+    low = float(np.sum(p[(f >= t["natural_low_band_low_hz"]) & (f < t["natural_low_band_high_hz"])]))
+    return 10.0 * float(np.log10((upper + 1e-18) / (low + 1e-18)))
+
+
 def analyze_naturalness_windows(
     vocal_samples: np.ndarray,
     sr: int,
@@ -109,6 +161,7 @@ def analyze_naturalness_windows(
     """Return per-window naturalness features for active voiced windows."""
     t = _thresholds(thresholds)
     mono = to_mono(vocal_samples).astype(np.float64)
+    mono, sr = resample_for_analysis(mono, int(sr), int(t["natural_analysis_sr"]))
     win_n = max(int(t["natural_win_s"] * sr), 1024)
     hop_n = max(int(t["natural_hop_s"] * sr), 256)
     if len(mono) < win_n:
@@ -164,6 +217,7 @@ def analyze_naturalness_windows(
         f2 = float(np.median(f2s)) if f2s else None
         rows.append(
             {
+                "upper_mid_low_db": round(upper_mid_to_low_db(seg, sr, t), 2),
                 "start_s": round(st / sr, 2),
                 "end_s": round((st + win_n) / sr, 2),
                 "f0_median_hz": round(f0_med, 1),
@@ -190,6 +244,7 @@ def check_vocal_naturalness(
     low = [r for r in rows if r["f0_median_hz"] <= t["natural_low_f0_max_hz"]]
     flagged: list[dict[str, Any]] = []
     min_votes = int(t["natural_min_votes"])
+    band_min_votes = int(t["natural_band_min_votes"])
     for r in low:
         reasons: list[str] = []
         if r["f2_hz"] is not None and r["f2_hz"] >= t["natural_max_f2_hz"]:
@@ -202,8 +257,12 @@ def check_vocal_naturalness(
             reasons.append("high_band_energy")
         if r["roughness"] >= t["natural_max_roughness"]:
             reasons.append("periodic_modulation_roughness")
+        band_high = float(r.get("upper_mid_low_db", -99.0)) > t["natural_min_upper_mid_low_db"]
+        if band_high:
+            reasons.append("upper_mid_energy_vs_low_band")
         r["mismatch_reasons"] = reasons
-        if len(reasons) >= min_votes:
+        classic = len(reasons) - (1 if band_high else 0)
+        if band_high and (classic >= min_votes or classic >= band_min_votes):
             flagged.append(r)
 
     share = len(flagged) / len(low) if low else 0.0

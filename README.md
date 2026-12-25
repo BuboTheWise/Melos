@@ -19,7 +19,7 @@ A profile is `profile.json` plus anonymized target acoustic baselines taken from
 
 ## Starter Style Library
 
-Melos ships a curated library of 12 portable Sonic Profiles in [`src/melos/data/styles/`](src/melos/data/styles/), packaged inside the installed `melos` package (see also [`profiles/README.md`](profiles/README.md)). Each style is a song-agnostic `melos-sonic-profile/1` JSON file described only by musical and acoustic traits: genre, mood, BPM, key, loudness target, a positive-only caption, tags, and target register, grit, and loudness baselines. No audio is bundled.
+Melos ships a curated library of 13 portable Sonic Profiles in [`src/melos/data/styles/`](src/melos/data/styles/), packaged inside the installed `melos` package (see also [`profiles/README.md`](profiles/README.md)). Each style is a song-agnostic `melos-sonic-profile/1` JSON file described only by musical and acoustic traits: genre, mood, BPM, key, loudness target, a positive-only caption, tags, and target register, grit, and loudness baselines. No audio is bundled.
 
 Library styles keep `qa.vocal_profile` neutral (`"any"`), except the instrumental ambient style (`"instrumental"`). A song project applies its own vocal constraint at sweep time with `--vocal-profile`.
 
@@ -27,6 +27,7 @@ Library styles keep `qa.vocal_profile` neutral (`"any"`), except the instrumenta
 |---|---:|---|---|
 | `dark-techno-electroclash` | 126 | D minor | Cold underground club techno, distorted analog bass, dry beat-locked chest-voice vocal |
 | `electro-industrial-grit` | 112 | D minor | Down-tuned industrial guitars, mechanical drums, smoky raspy whisper-to-snarl vocal |
+| `electro-industrial-sharp` | 120 | E minor | Dark mechanical drums, staccato guitar stabs, tight bass, dry clipped deadpan low alto vocal with rests between short phrases |
 | `darkwave-post-punk` | 122 | A minor | Chorus-drenched bass guitar, gated drums, brooding synth pads, detached vocal |
 | `trip-hop-noir` | 86 | C minor | Swung downtempo breakbeat, deep sub-bass, vinyl warmth, close-mic vocal |
 | `cyberpunk-neurofunk-dnb` | 172 | F minor | Rolling breakbeats, growling reese bass, sharp rhythmic vocal |
@@ -108,7 +109,9 @@ Every verb supports `--json` for deterministic automation by local LLM agents:
 - `--require-natural-vocals` (default true) fails takes whose low-register vocals carry the upper formants of a much higher voice (`VOCAL_FORMANT_MISMATCH`, the "elf" artifact left by large formant-frozen DSP pitch shifts).
 - A pass exports a tag-stripped `release.mp3` (or `.wav`). If every attempt fails, no release is exported and the command exits 3 with the best attempt, the failed gates, and `next_actions`. `--allow-best-effort` exports the best failing attempt only as `best_effort.*`.
 
-Failure codes: `VOCAL_FORMANT_MISMATCH`, `PIERCING_HIGH_OCTAVE`, `MISSING_REQUIRED_ANCHOR`, `LYRIC_RECALL_LOW`, `LYRIC_QA_UNAVAILABLE`, `BRIDGE_GENDER_MISMATCH`, `CLIPPING_OR_SEAM`, `TRAILING_SILENCE_LONG`, `RENDER_FAILED`, `QA_GATE_FAILED`. Remediation actions: `forbid_large_dsp_pitch_shift` and native re-render for elf vocals; `strengthen_low_register_caption` plus `swap_reference_anchor` (with `--low-register-reference`) for piercing register; `raise_vocal_prominence` for lyric misses; `trim_silence`; `remaster_linear`; and `reroll_seed`.
+Failure codes: `VOCAL_FORMANT_MISMATCH`, `PIERCING_HIGH_OCTAVE`, `MISSING_REQUIRED_ANCHOR`, `LYRIC_RECALL_LOW`, `LYRIC_QA_UNAVAILABLE`, `BRIDGE_GENDER_MISMATCH`, `VOCAL_TOO_CONTINUOUS`, `PHRASE_TOO_LONG`, `MELODY_TOO_BOUNCY`, `BACKING_NOT_PERCUSSIVE`, `CLIPPING_OR_SEAM`, `TRAILING_SILENCE_LONG`, `RENDER_FAILED`, `QA_GATE_FAILED`. Remediation actions: `forbid_large_dsp_pitch_shift` and native re-render for elf vocals; `strengthen_low_register_caption` plus `swap_reference_anchor` (with `--low-register-reference`) for piercing register; `raise_vocal_prominence` for lyric misses; `trim_silence`; `remaster_linear`; `shorten_lyric_lines_and_add_rests` for continuous or long phrases; `flatten_delivery_caption` for bouncy within-phrase melody; `punch_backing_caption` for a backing that lacks percussive punch; and `reroll_seed`.
+
+**Phrasing and percussive-punch gate.** Optional and profile-driven: it runs only when a job or style profile sets one of `qa.max_voiced_duty`, `qa.max_median_phrase_s`, `qa.max_within_phrase_semitones`, or `qa.min_backing_percussive_ratio`. It measures voiced duty across the vocal span, median active phrase length, median within-phrase pitch span (p10 to p90, semitones), and the backing percussive-to-harmonic energy ratio, and reports `VOCAL_TOO_CONTINUOUS`, `PHRASE_TOO_LONG`, `MELODY_TOO_BOUNCY`, and `BACKING_NOT_PERCUSSIVE` with remediation hints (shorten lines to 4-7 words, add rests, flatten the delivery, tighten the caption toward dry staccato drums). The `electro-industrial-sharp` style sets 0.72, 2.2 s, 2.5 st, and 0.28, and `melos style-sweep` copies those limits into each generated job.
 
 **DSP pitch-shift guardrail.** `melos pitch-shift` refuses shifts larger than +/-2.0 semitones (exit 2, `DSP_PITCH_SHIFT_BLOCKED`) unless `--allow-unsafe-pitch-shift` is passed, because large DSP shifts keep the original formants and cause elf vocals. The limit is configurable with `qa.max_dsp_pitch_shift_semitones`. Fix register problems with a native re-render or cover anchored to a low-register reference instead.
 

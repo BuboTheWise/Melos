@@ -19,6 +19,7 @@ from melos.style_library import BUILTIN_STYLES_DIR, load_style_library, style_sw
 EXPECTED_IDS = {
     "dark-techno-electroclash",
     "electro-industrial-grit",
+    "electro-industrial-sharp",
     "darkwave-post-punk",
     "trip-hop-noir",
     "cyberpunk-neurofunk-dnb",
@@ -60,12 +61,12 @@ class MockBackend:
         )
 
 
-def test_builtin_library_has_12_valid_unique_clean_styles() -> None:
+def test_builtin_library_has_13_valid_unique_clean_styles() -> None:
     files = sorted(BUILTIN_STYLES_DIR.glob("*.json"))
-    assert len(files) == 12
+    assert len(files) == 13
     styles = load_style_library()
     ids = [s["id"] for s in styles]
-    assert len(ids) == len(set(ids)) == 12
+    assert len(ids) == len(set(ids)) == 13
     assert set(ids) == EXPECTED_IDS
     for s in styles:
         assert validate_sonic_profile(s) == [], s["id"]
@@ -90,7 +91,7 @@ def test_profile_list_json_and_tag_filter(capsys) -> None:
     assert main(["profile", "list", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["ok"] is True
-    assert data["count"] == 12
+    assert data["count"] == 13
     row = data["styles"][0]
     for key in ("id", "genre", "bpm", "keyscale", "mood", "tags", "description"):
         assert key in row
@@ -119,10 +120,10 @@ def test_style_sweep_dry_run_json_and_vocal_override(tmp_path: Path, capsys) -> 
     assert rc == 0
     report = json.loads(capsys.readouterr().out)
     assert report["dry_run"] is True
-    assert report["task_count"] == 24
-    assert len(report["styles"]) == 12
+    assert report["task_count"] == 26
+    assert len(report["styles"]) == 13
     assert "routing_plan" in report
-    assert report["routing_plan"]["task_count"] == 24
+    assert report["routing_plan"]["task_count"] == 26
     for task in report["tasks"]:
         assert task["vocal_profile"] == "single_female"
         job = json.loads((out / task["job_file"]).read_text(encoding="utf-8"))
@@ -179,7 +180,7 @@ def test_custom_styles_dir_merges(tmp_path: Path, capsys) -> None:
     (custom / "custom-night-pulse.json").write_text(json.dumps(base), encoding="utf-8")
     assert main(["profile", "list", "--dir", str(custom), "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert data["count"] == 13
+    assert data["count"] == 14
     assert any(s["id"] == "custom-night-pulse" and s["source"] == "custom" for s in data["styles"])
 
 
@@ -201,7 +202,7 @@ def test_wheel_includes_style_library(tmp_path: Path) -> None:
     assert wheels
     with zipfile.ZipFile(wheels[0]) as zf:
         names = [n for n in zf.namelist() if n.startswith("melos/data/styles/") and n.endswith(".json")]
-    assert len(names) == 12
+    assert len(names) == 13
 
 
 def test_style_sweep_quick_builtin_test_lyrics(tmp_path, capsys):

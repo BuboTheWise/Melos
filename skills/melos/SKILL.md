@@ -18,6 +18,7 @@ On ~16 GB unified-memory hosts (APUs), pass `--unload-ollama` on heavy passes (`
 | Produce a finished track (default) | `melos produce job.json --must-contain <required_word> --json` (alias `melos qa-loop`). It renders, runs QA, rejects bad takes, remediates, and retries automatically. Use this instead of one-shot renders or manual DSP edits |
 | Loop exits non-zero | Read `best_attempt_failure_codes` and `next_actions[]`, apply the listed action, and rerun `melos produce`. Never ship an attempt that failed QA |
 | Vocals sound like an elf, goblin, or chipmunk | `VOCAL_FORMANT_MISMATCH`: never DSP pitch-shift by more than 2 semitones. Rerun `melos produce` so it re-renders natively with a low-register anchor |
+| Vocal sings continuously, phrases run long, melody bounces, or backing lacks punch | `VOCAL_TOO_CONTINUOUS`, `PHRASE_TOO_LONG`, `MELODY_TOO_BOUNCY`, `BACKING_NOT_PERCUSSIVE`: shorten lyric lines to 4-7 words, add rests between lines, and tighten the caption toward flat deadpan delivery and dry staccato drums, then rerun `melos produce` |
 | Choruses too high or piercing | `PIERCING_HIGH_OCTAVE`: rerun `melos produce --low-register-reference <slice.wav>`; the loop strengthens the low-register caption and swaps the anchor |
 | New north star chosen | `melos analyze <north_star.wav> --out-dir <cache_dir> --json` (run once; reuse `analysis.json`) |
 | Check a candidate render | `melos qa <candidate.wav> --vocal-stem <voc.wav> --north-star <ns.wav> --vocal-profile <profile> --json` — read `hints[]` and run the suggested command |
