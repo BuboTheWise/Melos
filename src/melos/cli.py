@@ -12,14 +12,21 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from melos.analyze import analyze_track
+from melos.analyze import (
+    DEFAULT_SEPARATOR_MODEL,
+    DEFAULT_WHISPER_MODEL,
+    analyze_track,
+    load_cached_analysis,
+)
 from melos.audio_io import read_wav, write_wav
+from melos.bootstrap import bootstrap
 from melos.doctor import run_doctor
 from melos.profiles import export_sonic_profile, import_sonic_profile
 from melos.provenance import verify_manifest
 from melos.qa import evaluate_audio
+from melos.runner import run_cover_sweep, run_fix_word, run_job
 from melos.schema import DEFAULT_VOCAL_PROFILE, validate_job
-from melos.splice import splice_vocal_stem, tighten_gap
+from melos.splice import tighten_gap
 from melos.vram import vram_handoff
 
 
@@ -32,9 +39,32 @@ def _emit(payload: dict[str, Any], as_json: bool) -> None:
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
-    report = run_doctor()
+    report = run_doctor(install_dir=args.install_dir)
     _emit(report, args.json)
     return 0 if report["ok"] else 1
+
+
+def _cmd_bootstrap(args: argparse.Namespace) -> int:
+    backend = "cpu"
+    if args.cuda:
+        backend = "cuda"
+    elif args.rocm:
+        backend = "rocm"
+    elif args.xpu:
+        backend = "xpu"
+    elif args.cpu:
+        backend = "cpu"
+
+    install_dir = args.install_dir or args.root
+    report = bootstrap(
+        backend=backend,
+        install_dir=install_dir,
+        from_media=args.from_media,
+        dry_run=args.dry_run,
+        verify_only=args.verify_only,
+    )
+    _emit(report, args.json)
+    return 0 if report.get("ok") else 2
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
@@ -46,14 +76,36 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return 0 if payload["ok"] else 2
 
 
+def _cmd_run(args: argparse.Namespace) -> int:
+    out_dir = args.out_dir or str(Path(args.job).with_suffix("") ) + "_out"
+    report = run_job(
+        args.job,
+        out_dir=out_dir,
+        device=args.device,
+        unload_ollama=args.unload_ollama,
+    )
+    _emit(report, args.json)
+    return 0 if report.get("ok") else 2
+
+
 def _cmd_analyze(args: argparse.Namespace) -> int:
-    with vram_handoff(enabled=args.unload_ollama) as handoff:
-        report = analyze_track(
-            args.audio,
-            out_dir=args.out_dir,
-            vocal_stem=args.vocal_stem,
-            backing_stem=args.backing_stem,
-        )
+    out_dir = args.out_dir or args.out
+    try:
+        with vram_handoff(enabled=args.unload_ollama) as handoff:
+            report = analyze_track(
+                args.audio,
+                out_dir=out_dir,
+                vocal_stem=args.vocal_stem,
+                backing_stem=args.backing_stem,
+                separate=args.separate,
+                transcribe=args.transcribe,
+                force=args.force,
+                separator_model=args.separator_model,
+                whisper_model=args.whisper_model,
+            )
+    except ValueError as exc:
+        _emit({"ok": False, "error": str(exc)}, args.json)
+        return 2
     if args.unload_ollama:
         report["vram_handoff"] = handoff
     _emit(report, args.json)
@@ -68,11 +120,24 @@ def _cmd_qa(args: argparse.Namespace) -> int:
     if args.words_json:
         transcript_words = json.loads(Path(args.words_json).read_text(encoding="utf-8"))
 
+    vocal_stem = args.vocal_stem
+    backing_stem = args.backing_stem
+    analysis_cache_reused = False
+    if args.analysis:
+        cached = load_cached_analysis(args.analysis, expected_audio=args.audio)
+        analysis_cache_reused = True
+        if vocal_stem is None and cached["vocal_stem_path"] is not None:
+            vocal_stem = str(cached["vocal_stem_path"])
+        if backing_stem is None and cached["backing_stem_path"] is not None:
+            backing_stem = str(cached["backing_stem_path"])
+        if transcript_words is None and cached["words"]:
+            transcript_words = cached["words"]
+
     with vram_handoff(enabled=args.unload_ollama) as handoff:
         report = evaluate_audio(
             args.audio,
-            vocal_stem=args.vocal_stem,
-            backing_stem=args.backing_stem,
+            vocal_stem=vocal_stem,
+            backing_stem=backing_stem,
             north_star=args.north_star,
             north_vocal=args.north_vocal,
             north_backing=args.north_backing,
@@ -83,6 +148,8 @@ def _cmd_qa(args: argparse.Namespace) -> int:
             target_lyrics=lyrics_text,
             target_words=args.target_word or None,
         )
+    if analysis_cache_reused:
+        report["used_cached_analysis"] = True
     if args.unload_ollama:
         report["vram_handoff"] = handoff
     _emit(report, args.json)
@@ -90,65 +157,43 @@ def _cmd_qa(args: argparse.Namespace) -> int:
 
 
 def _cmd_fix_word(args: argparse.Namespace) -> int:
-    start_s = args.start_s
-    end_s = args.end_s
-
-    # Allow resolving word timestamps automatically from cached analysis.json
-    if (start_s is None or end_s is None) and args.word and args.analysis:
-        adata = json.loads(Path(args.analysis).read_text(encoding="utf-8"))
-        target = args.word.strip().lower()
-        for w in adata.get("words", []):
-            if str(w.get("word", "")).strip().lower().strip(".,!?") == target:
-                start_s = max(0.0, float(w["start"]) - args.pad_s)
-                end_s = float(w["end"]) + args.pad_s
-                break
-
-    if start_s is None or end_s is None:
-        _emit(
-            {
-                "ok": False,
-                "error": "Provide --start-s and --end-s, or --word with --analysis containing word timestamps.",
-            },
-            args.json,
-        )
-        return 2
-
-    with vram_handoff(enabled=args.unload_ollama) as handoff:
-        src_mix, sr = read_wav(args.src_mix)
-        src_voc, _ = read_wav(args.src_vocal)
-        patch_voc, _ = read_wav(args.patch_vocal)
-        res = splice_vocal_stem(
-            src_mix,
-            src_voc,
-            patch_voc,
-            sr,
-            start_s=start_s,
-            end_s=end_s,
-            crossfade_s=args.crossfade_s,
-            match_rms=not args.no_match_rms,
-        )
-        write_wav(args.out, res["mix"], sr)
-
-    payload: dict[str, Any] = {
-        "ok": True,
-        "out": Path(args.out).name,
-        "start_s": res["start_s"],
-        "end_s": res["end_s"],
-        "gain_db": res["gain_db"],
-        "max_boundary_jump": res["max_boundary_jump"],
-    }
-    if args.unload_ollama:
-        payload["vram_handoff"] = handoff
+    payload = run_fix_word(
+        src_mix=args.src_mix,
+        out_wav=args.out,
+        src_vocal=args.src_vocal,
+        patch_vocal=args.patch_vocal,
+        analysis_path=args.analysis,
+        word=args.word,
+        start_s=args.start_s,
+        end_s=args.end_s,
+        pad_s=args.pad_s,
+        crossfade_s=args.crossfade_s,
+        match_rms=not args.no_match_rms,
+        repaint=args.repaint,
+        caption=args.caption or "",
+        lyrics=args.lyrics or "",
+        seed=args.seed,
+        device=args.device,
+        unload_ollama=args.unload_ollama,
+        run_qa=args.qa,
+        vocal_profile=args.vocal_profile,
+        write_provenance=args.manifest,
+    )
     _emit(payload, args.json)
-    return 0
+    return 0 if payload.get("ok") else 2
 
 
 def _cmd_tighten_gap(args: argparse.Namespace) -> int:
     beats: list[float] | None = None
     gs = args.gap_start_s
     ge = args.gap_end_s
+    used_cache = False
+    sha_match: bool | None = None
     if args.analysis:
-        adata = json.loads(Path(args.analysis).read_text(encoding="utf-8"))
+        cached = load_cached_analysis(args.analysis, expected_audio=args.audio)
+        adata = cached["data"]
+        sha_match = cached["sha256_match"]
+        used_cache = True
         beats = (adata.get("beat_grid") or {}).get("beats_s")
         if (gs is None or ge is None) and adata.get("silent_gaps"):
             longest = max(adata["silent_gaps"], key=lambda g: g["duration_s"])
@@ -176,66 +221,31 @@ def _cmd_tighten_gap(args: argparse.Namespace) -> int:
         crossfade_s=args.crossfade_s,
     )
     write_wav(args.out, res["audio"], sr)
-    payload = {
+    payload: dict[str, Any] = {
         "ok": True,
         "out": Path(args.out).name,
         "gap_start_s": res["gap_start_s"],
         "gap_end_s": res["gap_end_s"],
         "removed_s": res["removed_s"],
         "new_duration_s": res["new_duration_s"],
+        "used_cached_analysis": used_cache,
     }
+    if sha_match is not None:
+        payload["analysis_sha256_match"] = sha_match
     _emit(payload, args.json)
     return 0
 
 
 def _cmd_cover_sweep(args: argparse.Namespace) -> int:
-    job_path = Path(args.job)
-    job = json.loads(job_path.read_text(encoding="utf-8"))
-    errors = validate_job(job)
-    if errors:
-        _emit({"ok": False, "errors": errors}, args.json)
-        return 2
-
-    variants = job.get("variants") or [{"id": "base"}]
-    tasks = []
-    for v in variants:
-        v_seeds = v.get("seeds") or job["seeds"]
-        for part in job["parts"]:
-            for seed in v_seeds:
-                tasks.append(
-                    {
-                        "variant_id": v["id"],
-                        "part_id": part["id"],
-                        "seed": seed,
-                        "audio_cover_strength": v.get(
-                            "audio_cover_strength",
-                            part.get("audio_cover_strength", job.get("audio_cover_strength")),
-                        ),
-                    }
-                )
-
-    handoff = None
-    if not args.dry_run and args.unload_ollama:
-        with vram_handoff(enabled=True) as h:
-            handoff = h
-
-    payload: dict[str, Any] = {
-        "ok": True,
-        "dry_run": bool(args.dry_run),
-        "job_id": job["job_id"],
-        "mode": job["mode"],
-        "task_count": len(tasks),
-        "tasks": tasks,
-        "note": (
-            "Dry-run sweep plan generated."
-            if args.dry_run
-            else "Sweep plan validated; run melos bootstrap to wire ACE-Step 1.5 backend execution."
-        ),
-    }
-    if handoff is not None:
-        payload["vram_handoff"] = handoff
+    payload = run_cover_sweep(
+        args.job,
+        out_dir=args.out_dir,
+        device=args.device,
+        unload_ollama=args.unload_ollama,
+        dry_run=args.dry_run,
+    )
     _emit(payload, args.json)
-    return 0
+    return 0 if payload.get("ok") else 2
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
@@ -274,25 +284,63 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p_doc = sub.add_parser("doctor", help="Read-only environment preflight.")
+    p_doc.add_argument("--install-dir", help="Optional Melos install root to inspect")
     p_doc.add_argument("--json", action="store_true")
     p_doc.set_defaults(func=_cmd_doctor)
+
+    p_boot = sub.add_parser(
+        "bootstrap",
+        help="Install pinned ACE-Step 1.5 and verify checkpoint SHA-256 hashes.",
+    )
+    bg = p_boot.add_mutually_exclusive_group()
+    bg.add_argument("--cuda", action="store_true", help="Target NVIDIA CUDA backend")
+    bg.add_argument("--rocm", action="store_true", help="Target AMD ROCm backend")
+    bg.add_argument("--xpu", action="store_true", help="Target Intel XPU backend")
+    bg.add_argument("--cpu", action="store_true", help="Target CPU-only backend")
+    p_boot.add_argument("--from-media", help="Local offline media root (e.g. PITHOS-MODELS)")
+    p_boot.add_argument("--install-dir", help="Target Melos install directory")
+    p_boot.add_argument("--root", help="Alias for --install-dir")
+    p_boot.add_argument("--dry-run", action="store_true", help="Print plan without modifying disk")
+    p_boot.add_argument("--verify-only", action="store_true", help="Verify installed checkpoint hashes only")
+    p_boot.add_argument("--json", action="store_true")
+    p_boot.set_defaults(func=_cmd_bootstrap)
 
     p_val = sub.add_parser("validate", help="Validate a melos-job/1 JSON file.")
     p_val.add_argument("job", help="Path to job.json")
     p_val.add_argument("--json", action="store_true")
     p_val.set_defaults(func=_cmd_validate)
 
+    p_run = sub.add_parser("run", help="Render a melos-job/1 job with QA and provenance.")
+    p_run.add_argument("job", help="Path to job.json")
+    p_run.add_argument("--out-dir", help="Output directory for master, QA, and manifest")
+    p_run.add_argument(
+        "--device",
+        default="auto",
+        choices=["auto", "cuda", "rocm", "xpu", "cpu"],
+        help="Target accelerator device",
+    )
+    p_run.add_argument("--unload-ollama", action="store_true", help="Unload Ollama models before rendering")
+    p_run.add_argument("--json", action="store_true")
+    p_run.set_defaults(func=_cmd_run)
+
     p_an = sub.add_parser("analyze", help="Pre-calculate and cache analysis.json for a track.")
     p_an.add_argument("audio", help="Path to audio file")
-    p_an.add_argument("--out-dir", help="Directory to write analysis.json")
+    p_an.add_argument("--out-dir", help="Directory to write analysis.json and cached sidecars")
+    p_an.add_argument("--out", help="Alias for --out-dir")
     p_an.add_argument("--vocal-stem", help="Optional separated vocal stem WAV")
     p_an.add_argument("--backing-stem", help="Optional separated backing stem WAV")
+    p_an.add_argument("--separate", action="store_true", help="Run audio-separator (BS-RoFormer/MDX) stem caching")
+    p_an.add_argument("--transcribe", action="store_true", help="Run faster-whisper word/line caching")
+    p_an.add_argument("--force", action="store_true", help="Recompute even if audio SHA-256 cache matches")
+    p_an.add_argument("--separator-model", default=DEFAULT_SEPARATOR_MODEL)
+    p_an.add_argument("--whisper-model", default=DEFAULT_WHISPER_MODEL)
     p_an.add_argument("--unload-ollama", action="store_true", help="Free Ollama VRAM before running")
     p_an.add_argument("--json", action="store_true")
     p_an.set_defaults(func=_cmd_analyze)
 
     p_qa = sub.add_parser("qa", help="Run Tier 1 deterministic QA gates with prescriptive hints.")
     p_qa.add_argument("audio", help="Path to audio file")
+    p_qa.add_argument("--analysis", help="Cached analysis.json to reuse stems and word timestamps")
     p_qa.add_argument("--vocal-stem", help="Optional separated vocal stem WAV")
     p_qa.add_argument("--backing-stem", help="Optional separated backing stem WAV")
     p_qa.add_argument("--north-star", help="Optional north star audio")
@@ -308,65 +356,75 @@ def build_parser() -> argparse.ArgumentParser:
     p_qa.add_argument("--json", action="store_true")
     p_qa.set_defaults(func=_cmd_qa)
 
-    p_fw = sub.add_parser("fix-word", help="Vocal-only stem splice to repair a target phrase.")
+    p_fw = sub.add_parser("fix-word", help="Vocal-only stem splice (optionally via repaint) to repair a phrase.")
     p_fw.add_argument("--src-mix", required=True)
-    p_fw.add_argument("--src-vocal", required=True)
-    p_fw.add_argument("--patch-vocal", required=True)
+    p_fw.add_argument("--src-vocal", help="Separated source vocal stem (or auto-reused from --analysis)")
+    p_fw.add_argument("--patch-vocal", help="Replacement vocal stem (omit when using --repaint)")
     p_fw.add_argument("--out", required=True)
     p_fw.add_argument("--start-s", type=float)
     p_fw.add_argument("--end-s", type=float)
     p_fw.add_argument("--word", help="Target word to look up in --analysis")
-    p_fw.add_argument("--analysis", help="Cached analysis.json for word timestamp lookup")
-    p_fw.add_argument("--pad-s", type=float, default=0.5)
-    p_fw.add_argument("--crossfade-s", type=float, default=0.04)
+    p_fw.add_argument("--analysis", help="Cached analysis.json for word timestamps and vocal stem")
+    p_fw.add_argument("--pad-s", type=float, default=0.08)
+    p_fw.add_argument("--crossfade-s", type=float, default=0.03)
     p_fw.add_argument("--no-match-rms", action="store_true")
+    p_fw.add_argument("--repaint", action="store_true", help="Invoke ACE-Step repaint on the phrase window first")
+    p_fw.add_argument("--caption", help="Positive-only caption for repaint")
+    p_fw.add_argument("--lyrics", help="Lyrics context for repaint")
+    p_fw.add_argument("--seed", type=int, default=42)
+    p_fw.add_argument("--device", default="auto", choices=["auto", "cuda", "rocm", "xpu", "cpu"])
+    p_fw.add_argument("--qa", action="store_true", help="Run Tier 1 QA on repaired mix")
+    p_fw.add_argument("--vocal-profile", default=DEFAULT_VOCAL_PROFILE)
+    p_fw.add_argument("--manifest", action="store_true", help="Write melos-provenance/1 manifest.json")
     p_fw.add_argument("--unload-ollama", action="store_true")
     p_fw.add_argument("--json", action="store_true")
     p_fw.set_defaults(func=_cmd_fix_word)
 
-    p_tg = sub.add_parser("tighten-gap", help="Shorten a silent break on beat boundaries.")
-    p_tg.add_argument("--audio", required=True)
+    p_tg = sub.add_parser("tighten-gap", help="Trim an overly long silent gap on beat boundaries.")
+    p_tg.add_argument("audio")
     p_tg.add_argument("--out", required=True)
     p_tg.add_argument("--gap-start-s", type=float)
     p_tg.add_argument("--gap-end-s", type=float)
-    p_tg.add_argument("--analysis", help="Cached analysis.json for beats and silent_gaps")
-    p_tg.add_argument("--target-gap-s", type=float, required=True)
-    p_tg.add_argument("--crossfade-s", type=float, default=0.04)
+    p_tg.add_argument("--target-gap-s", type=float, default=1.0)
+    p_tg.add_argument("--crossfade-s", type=float, default=0.05)
+    p_tg.add_argument("--analysis", help="Cached analysis.json for beat grid and silent gaps")
     p_tg.add_argument("--json", action="store_true")
     p_tg.set_defaults(func=_cmd_tighten_gap)
 
-    p_cs = sub.add_parser("cover-sweep", help="Validate and plan/run a multi-variant cover sweep.")
-    p_cs.add_argument("--job", required=True)
-    p_cs.add_argument("--dry-run", action="store_true")
-    p_cs.add_argument("--unload-ollama", action="store_true")
-    p_cs.add_argument("--json", action="store_true")
-    p_cs.set_defaults(func=_cmd_cover_sweep)
+    p_sw = sub.add_parser("cover-sweep", help="Plan or execute a multi-variant cover sweep.")
+    p_sw.add_argument("--job", required=True)
+    p_sw.add_argument("--out-dir", help="Output directory for variants, comparison.json, comparison.md")
+    p_sw.add_argument("--device", default="auto", choices=["auto", "cuda", "rocm", "xpu", "cpu"])
+    p_sw.add_argument("--dry-run", action="store_true")
+    p_sw.add_argument("--unload-ollama", action="store_true")
+    p_sw.add_argument("--json", action="store_true")
+    p_sw.set_defaults(func=_cmd_cover_sweep)
 
-    p_ver = sub.add_parser("verify", help="Verify SHA-256 hashes in a provenance manifest.")
-    p_ver.add_argument("manifest", help="Path to manifest.json")
-    p_ver.add_argument("--base-dir", help="Optional base directory for relative output paths")
-    p_ver.add_argument("--json", action="store_true")
-    p_ver.set_defaults(func=_cmd_verify)
+    p_vf = sub.add_parser("verify", help="Verify a melos-provenance/1 manifest.json.")
+    p_vf.add_argument("manifest")
+    p_vf.add_argument("--base-dir", help="Base directory for relative output paths")
+    p_vf.add_argument("--json", action="store_true")
+    p_vf.set_defaults(func=_cmd_verify)
 
-    p_prof = sub.add_parser("profile", help="Export or import portable Shareable Sonic Profiles.")
-    prof_sub = p_prof.add_subparsers(dest="profile_cmd", required=True)
+    p_prof = sub.add_parser("profile", help="Export or import portable Sonic Profiles.")
+    psub = p_prof.add_subparsers(dest="profile_cmd", required=True)
 
-    p_pe = prof_sub.add_parser("export", help="Export a portable Sonic Profile JSON.")
+    p_pe = psub.add_parser("export", help="Export a shareable melos-sonic-profile/1 JSON.")
     p_pe.add_argument("--name", required=True)
     p_pe.add_argument("--caption", required=True)
-    p_pe.add_argument("--analysis", help="Optional analysis.json to copy baselines from")
+    p_pe.add_argument("--analysis", help="Optional analysis.json for target baselines")
     p_pe.add_argument("--vocal-profile", default=DEFAULT_VOCAL_PROFILE)
     p_pe.add_argument("--target-lufs", type=float, default=-16.0)
     p_pe.add_argument("--license", default="CC0-1.0")
-    p_pe.add_argument("--reference-slice", help="Optional CC0/self-recorded 30s reference filename")
+    p_pe.add_argument("--reference-slice", help="Optional relative filename of CC0/self-recorded slice")
     p_pe.add_argument("--description", default="")
-    p_pe.add_argument("--out", help="Output JSON path")
+    p_pe.add_argument("--out", required=True)
     p_pe.add_argument("--json", action="store_true")
     p_pe.set_defaults(func=_cmd_profile_export)
 
-    p_pi = prof_sub.add_parser("import", help="Import a portable Sonic Profile into a project.")
-    p_pi.add_argument("profile", help="Path to sonic profile JSON")
-    p_pi.add_argument("--dest-dir", required=True, help="Destination directory for profile.json")
+    p_pi = psub.add_parser("import", help="Import a Sonic Profile into a song project directory.")
+    p_pi.add_argument("profile", help="Path to sonic-profile.json")
+    p_pi.add_argument("dest_dir", help="Destination song project directory")
     p_pi.add_argument("--json", action="store_true")
     p_pi.set_defaults(func=_cmd_profile_import)
 

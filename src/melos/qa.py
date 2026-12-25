@@ -397,7 +397,6 @@ def check_register(
         ),
     }
 
-
 def check_backing_grit(
     backing_samples: np.ndarray,
     sr: int,
@@ -735,6 +734,8 @@ def evaluate_audio(
     transcript_words: list[dict[str, Any]] | None = None,
     target_lyrics: str | None = None,
     target_words: list[str] | None = None,
+    edit_source: str | Path | None = None,
+    edit_window: tuple[float, float] | None = None,
 ) -> dict[str, Any]:
     """Run all Tier 1 deterministic gates and return a structured report with hints[]."""
     mix, sr = read_wav(audio_path)
@@ -762,9 +763,15 @@ def evaluate_audio(
         ns_samples, _ = read_wav(north_star)
         gates["north_star_similarity"] = check_north_star_similarity(mix, ns_samples, sr)
 
-    if transcript_words is not None and target_lyrics:
+    if transcript_words is not None and (target_lyrics or target_words):
         gates["lyrics"] = check_lyrics_alignment(
-            transcript_words, target_lyrics, target_words=target_words
+            transcript_words, target_lyrics or " ".join(target_words or []), target_words=target_words
+        )
+
+    if edit_source is not None and edit_window is not None:
+        es_samples, _ = read_wav(edit_source)
+        gates["edit_integrity"] = check_edit_integrity(
+            es_samples, mix, sr, edit_window[0], edit_window[1]
         )
 
     failed = [k for k, v in gates.items() if v.get("status") == "fail"]

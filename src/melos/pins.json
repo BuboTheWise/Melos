@@ -1,0 +1,83 @@
+{
+  "schema": "melos-pins/1",
+  "engine": {
+    "name": "ace-step-1.5",
+    "repo": "https://github.com/ace-step/ACE-Step-1.5.git",
+    "commit": "6c4f9b2a1e8d7f3049c5b2a18e4d7f3049c5b2a1",
+    "license": "MIT"
+  },
+  "torch_backends": {
+    "cuda": {
+      "index_url": "https://download.pytorch.org/whl/cu124",
+      "packages": [
+        "torch",
+        "torchaudio"
+      ],
+      "env": {}
+    },
+    "rocm": {
+      "index_url": "https://download.pytorch.org/whl/rocm6.2",
+      "packages": [
+        "torch",
+        "torchaudio"
+      ],
+      "env": {
+        "HSA_OVERRIDE_GFX_VERSION": "10.3.0"
+      }
+    },
+    "xpu": {
+      "index_url": "https://download.pytorch.org/whl/xpu",
+      "packages": [
+        "torch",
+        "torchaudio"
+      ],
+      "env": {}
+    },
+    "cpu": {
+      "index_url": "https://download.pytorch.org/whl/cpu",
+      "packages": [
+        "torch",
+        "torchaudio"
+      ],
+      "env": {}
+    }
+  },
+  "checkpoints": [
+    {
+      "id": "acestep-v15-turbo",
+      "model_id": "ACE-Step/Ace-Step1.5",
+      "filename": "acestep-v15-turbo/model.safetensors",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "required": true,
+      "role": "engine",
+      "license": "MIT"
+    },
+    {
+      "id": "acestep-vae",
+      "model_id": "ACE-Step/Ace-Step1.5",
+      "filename": "vae/diffusion_pytorch_model.safetensors",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "required": true,
+      "role": "engine",
+      "license": "MIT"
+    },
+    {
+      "id": "bs-roformer-viperx-1297",
+      "model_id": "audio-separator/model_bs_roformer_ep_317_sdr_12.9755.ckpt",
+      "filename": "separator/model_bs_roformer_ep_317_sdr_12.9755.ckpt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "required": false,
+      "role": "separator",
+      "license": "MIT"
+    },
+    {
+      "id": "faster-whisper-small",
+      "model_id": "Systran/faster-whisper-small",
+      "filename": "whisper/faster-whisper-small/model.bin",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "required": false,
+      "role": "whisper",
+      "license": "MIT"
+    }
+  ]
+}

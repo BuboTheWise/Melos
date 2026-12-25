@@ -93,7 +93,7 @@ NEGATION_RE = re.compile(
 BANNED_MODEL_RE = re.compile(
     r"(?:^|[/._\-\s])("
     r"meta(?:[-_ ]?(?:ai|llama|musicgen|audiocraft|demucs))?|"
-    r"facebook|fbresearch|wav2vec2?|hubert|musicgen|audiocraft|ht?demucs|"
+    r"facebook|fbresearch|wav2vec2?|hubert|musicgen|audiocraft|(?:ht)?demucs|"
     r"google|deepmind|musiclm|lyria|magenta|gemma|wavlm"
     r")(?:$|[/._\-\s0-9])",
     re.IGNORECASE,
