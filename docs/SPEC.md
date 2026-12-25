@@ -293,3 +293,92 @@ If any code is ever copied or adapted rather than reimplemented, it keeps its up
 - Never commit copyrighted reference audio or model weights.
 - Commit and push as `BuboTheWise <bubo.the.wise@gmail.com>`, and OPSEC-scrub every file and commit message.
 - Never modify `~/.hermes/hermes-agent`.
+
+
+## 9. Vocal-only stem splicing
+
+A full-mix splice can leave an audible continuity break at the edit edge, even when the repaired phrase itself is correct. For a word or phrase repair, Melos therefore edits only the vocal stem and leaves the source instrumental untouched.
+
+1. Separate the source mix into a vocal stem and an accompaniment. Prefer a real separator. When only a fallback stem is available, still form the accompaniment by subtraction so the recombination is exact.
+2. Build the exact instrumental as `inst_exact = src_mix - src_vocal`. Outside the patched vocal span, `inst_exact + src_vocal` reconstructs the source mix.
+3. Take the repaired phrase from a patch vocal stem. Match it to the source vocal with a linear RMS gain only. Do not apply filtering or dynamics that can add edge transients.
+4. Place the splice on natural breath boundaries around the target phrase, not on an arbitrary sample near the phrase. Use raised-cosine (equal-sum) crossfades at those boundaries.
+5. Recombine `out_mix = inst_exact + spliced_vocal`. Audio outside the vocal patch, including the surrounding instrumental, stays the source's own audio.
+
+`melos fix-word` is the deterministic verb for this edit. It may optionally generate the patch with a short `repaint` or local cover, but the master is assembled by the vocal-only splice.
+
+## 10. Whispered and unvoiced voice-profile QA
+
+Pitch-based voice checks miss whispered or unvoiced singing, because those spans have weak or absent F0. A second voice can therefore pass a voiced-window gender check with a near-zero second-voice score.
+
+For every whispered or otherwise unvoiced span, the voice-profile gate also checks the separated vocal stem with spectral and formant evidence:
+
+- spectral centroid;
+- low-band energy share, especially below about 300 Hz;
+- LPC formants, especially F1 and F2;
+- comparison of those features with the north star's own whispered spans, or with the project's configured vocal profile.
+
+A whispered span fails closed when its low-band share and formants match the opposite voice profile, even if F0 is missing. An unverified fallback stem is reported and cannot prove the profile. `qa.vocal_profile` remains a per-project setting and defaults to `any`.
+
+## 11. Hybrid cover, surgical vocal-stem repair, and register-anchored reference
+
+Full-track recreation and surgical repair are combined when a cover improves intelligibility but inherits a slur, lifts the register, or changes a whispered passage.
+
+1. Run a full-track `cover` (or a multi-part cover) against the north star, optionally as `melos cover-sweep`.
+2. Condition the cover with a register-matched `reference_audio` slice of about 30 seconds, taken from the north star's own target register or whispered section. This anchors median F0 and grit and resists a brighter, higher, or smoother drift.
+3. Keep declared bookends from the north star with `splice_bookends` when those spans should stay untouched.
+4. If a target word is still wrong, repair only that word with the vocal-only stem splice in section 9, using a patch whose word-level transcription matches the intended lyric.
+5. If a whispered section has the wrong voice profile, replace only that section's vocal stem with a verified stem of the intended profile, level-matched, with breath-boundary crossfades, while keeping the candidate instrumental. The replacement span must start before the first whispered word, including its onset, so the opening words are not clipped.
+6. Re-run word-level lyric checks on the final mix, and run the whispered voice-profile checks in section 10 on the bridge or whisper span.
+
+## 12. Small-model and constrained-hardware first
+
+Melos is designed so a standalone box with about 16 GB of unified memory, driven by a small local model of about 9B parameters, can complete the studio workflow. Larger machines use the same verbs and may run stages in parallel.
+
+- **Deterministic studio verbs.** A small model calls high-level commands instead of writing ad-hoc DSP or `ffmpeg` graphs: `melos analyze`, `melos fix-word`, `melos tighten-gap`, `melos cover-sweep`, and `melos qa`. Every verb supports `--json`.
+- **Prescriptive QA output.** `melos qa --json` includes plain-English `hints[]` that name the next verb and the span or metric to fix.
+- **Automatic VRAM handoff.** Before ACE-Step, stem separation, or Whisper on a memory-constrained host, Melos unloads local LLM servers such as Ollama with `keep_alive: 0`. On workstations with 24 GB or more of GPU memory, stages may run in parallel and the LLM can stay loaded.
+- **Tight Hermes skill.** The bundled skill maps listening feedback to one verb, so a small model does not invent a processing chain.
+
+## 13. Pre-calculated north-star analysis cache
+
+When a track is promoted or registered as the north star, `melos analyze` precomputes a compact `analysis.json` and caches the separated stems. The cache includes:
+
+- Whisper word and line timestamps;
+- the beat grid;
+- section boundaries;
+- the silent-gap map, with beat-aligned cut suggestions;
+- per-section vocal F0, formant, grit, and loudness baselines.
+
+Later `fix-word`, `tighten-gap`, `cover-sweep`, and `qa` runs reuse this cache, keyed by the source audio hash, instead of separating and transcribing the north star again. Paths stored in the cache are relative filenames.
+
+## 14. Shareable Sonic Profiles
+
+Sharing a sound is a core Melos philosophy. A sonic profile is portable project data, not a copy of a copyrighted recording.
+
+A profile contains:
+
+- `profile.json` (`melos-sonic-profile/1`);
+- anonymized target acoustic baselines derived from the north-star `analysis.json` (register, formants, grit, loudness, and related section baselines);
+- a positive-only caption recipe;
+- optionally a CC0 or self-owned reference slice of about 30 seconds, or a LoRA adapter.
+
+It must contain zero copyrighted third-party audio and zero personal metadata. A bundle (`.melos-profile.zip`) adds a SHA-256 manifest and is scanned for OPSEC and model-policy violations before import. Anyone, including a user on a standalone 16 GB box, can import a shared sound and build original music with it.
+
+## 15. Lyric Intent and Liner Notes
+
+Lyric generation and track documentation include a structured per-section **Intent / Philosophy & Meaning** breakdown, stored beside the lyrics as `lyrics/intent.md`.
+
+The document records:
+
+- the overall thesis of the song;
+- what each verse, chorus, bridge, and outro means;
+- the references, images, and themes each section anchors;
+- listener-facing liner notes.
+
+Two goals follow from keeping this beside the lyrics:
+
+1. Small local models (about 9B) stay locked onto the songwriter's actual message during lyric drafting and surgical word revisions, instead of drifting into generic rhymes.
+2. Melos can emit clean liner notes and song documentation for listeners from the same structured source.
+
+`melos intent init` writes the template. `melos intent validate` checks that the required sections are present: Core Thesis, Stanza-by-Stanza Breakdown, and Liner Notes. A sonic-profile bundle may carry an intent template, but the track's own intent text stays in the song project.

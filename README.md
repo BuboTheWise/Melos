@@ -10,6 +10,19 @@
 
 Melos is **genre-agnostic, artist-agnostic, and vocal-profile-agnostic**. Genre, mood, vocal constraints, key, tempo, loudness targets, reference audio, and QA thresholds belong to each user's song project, in its profile and `job.json` files. They are never hardcoded in Melos (`qa.vocal_profile` defaults to `"any"`).
 
+
+## Shareable Sonic Profiles
+
+A core Melos idea is **sharing a sound**. A portable sonic profile lets someone else adopt a project's sound and make original music from it, including on a standalone 16 GB box.
+
+A profile is `profile.json` plus anonymized target acoustic baselines taken from the north-star `analysis.json`, a positive-only caption recipe, and optionally a CC0 or self-owned reference slice of about 30 seconds, or a LoRA adapter. It must not contain copyrighted third-party audio or personal metadata. Export and import use `melos profile export` and `melos profile import`, either as `melos-sonic-profile/1` JSON or as a verified `.melos-profile.zip` bundle.
+
+## Lyric Intent and Liner Notes
+
+Alongside every track's lyrics, Melos keeps a structured **Lyric Intent & Liner Notes** document (`lyrics/intent.md`). It records the song's overall thesis and a per-section Intent / Philosophy & Meaning breakdown: what each verse, chorus, bridge, and outro means, and which references and themes it anchors.
+
+That document has two jobs. It keeps small local models (about 9B) locked onto the songwriter's actual message during lyric drafting and surgical word revisions, instead of drifting into generic rhymes. It also supplies clean listener-facing liner notes and song documentation. Scaffold and check it with `melos intent init` and `melos intent validate`.
+
 ## Status
 
 **Melos v1.0 live on `main`.** All six v1 milestones are implemented and verified offline with `pytest`:
