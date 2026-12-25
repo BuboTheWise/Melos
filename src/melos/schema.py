@@ -180,6 +180,14 @@ def _validate_qa_section(qa: Any, prefix: str = "qa") -> list[str]:
         errors.append(
             f"{prefix}.style_gates '{sg}' invalid; expected one of {sorted(VALID_STYLE_GATES)}"
         )
+    mps = qa.get("max_dsp_pitch_shift_semitones")
+    if mps is not None and (
+        isinstance(mps, bool) or not isinstance(mps, (int, float)) or float(mps) < 0
+    ):
+        errors.append(f"{prefix}.max_dsp_pitch_shift_semitones must be a non-negative number")
+    mc = qa.get("must_contain")
+    if mc is not None and (not isinstance(mc, list) or not all(isinstance(w, str) for w in mc)):
+        errors.append(f"{prefix}.must_contain must be a list of strings")
     for model_key in ("voice_model", "style_model", "separator_model", "whisper_model", "model"):
         if model_key in qa and isinstance(qa[model_key], str):
             err = check_model_policy(qa[model_key])

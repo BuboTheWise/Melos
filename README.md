@@ -84,6 +84,8 @@ Every verb supports `--json` for deterministic automation by local LLM agents:
 - `melos bootstrap`: idempotent local setup (`--cuda`, `--rocm`, `--xpu`, `--cpu`, `--from-media`) with pinned ACE-Step 1.5 commits and fail-closed SHA-256 verification.
 - `melos doctor`: read-only preflight (Python, `ffmpeg`/`ffprobe`, audio packages, pin verification, Ollama VRAM handoff reachability, offline flags).
 - `melos validate <job.json>`: validates `melos-job/1` schemas, positive-only captions, and LIC-2 model policy (zero Meta/Facebook or Google models).
+- `melos produce <job.json>` (alias `melos qa-loop`): closed-loop render, QA, reject, remediate, and retry until QA passes; refuses to ship a failing take.
+- `melos pitch-shift <audio>`: guarded DSP pitch shift that refuses shifts beyond +/-2 semitones.
 - `melos run <job.json>`: executes ACE-Step 1.5 part renders with automatic Ollama `keep_alive: 0` VRAM handoff, `-1.0 dBTP` linear mastering, Tier 1 QA, and provenance manifests.
 - `melos analyze <audio>`: pre-calculates and caches `analysis.json` (BS-RoFormer/Mel-RoFormer/MDX stems via `audio-separator`, `faster-whisper` word sidecars, beat grid, silent-gap map, per-section F0/formant/grit baselines) with SHA-256 cache reuse.
 - `melos qa <audio>`: Tier 1 deterministic QA gate (voiced + whispered/unvoiced LPC formant voice-profile check with configurable `qa.*` overrides, register, backing grit, loudness/clipping, north-star similarity, edit integrity, word-level lyrics), optional Tier 2 local multimodal critic (`--critic-out`), and prescriptive plain-English `hints[]`.
@@ -96,6 +98,19 @@ Every verb supports `--json` for deterministic automation by local LLM agents:
 - `melos style-sweep --lyrics <lyrics.txt>`: builds one `melos-job/1` per selected style and seed (`--profiles`, `--styles-dir`, `--vocal-profile`, `--seeds`, `--mode text2music|cover`, `--src-audio`); `--dry-run --json` returns the task list and Mode C routing plan, and a live run writes ranked `style-sweep-comparison.json` / `style-sweep-comparison.md`.
 - `melos profile export` / `import`: portable **Shareable Sonic Profiles** (`melos-sonic-profile/1` JSON and verified `.melos-profile.zip` bundles with optional CC0/self-owned `<=30s` reference slice, SHA-256 manifest, and strict OPSEC scanning).
 - `melos intent init` / `validate`: structured **Lyric Intent & Liner Notes** (`lyrics/intent.md`) kept alongside every track's lyrics.
+
+## Closed-loop QA (`melos produce`)
+
+`melos produce job.json --json` (alias `melos qa-loop`) is the default way to make a finished track. It renders a candidate with a deterministic seed, runs Tier 1 QA, rejects bad takes, applies a deterministic fix for the worst failure, and retries, up to `--max-attempts` (default 3). Ollama models are unloaded (`keep_alive: 0`) before each heavy render or separation step. Every attempt (seed, caption, QA checks, pass/fail, failure codes, remediation) is recorded in the sidecar `manifest.json` under `attempts`.
+
+- `--must-contain WORD` (repeatable) requires lyric anchors; `--min-lyric-recall` (default 0.70) sets minimum lyric coverage.
+- `--max-above-380` (default 0.10) caps the share of voiced frames above 380 Hz (`PIERCING_HIGH_OCTAVE`).
+- `--require-natural-vocals` (default true) fails takes whose low-register vocals carry the upper formants of a much higher voice (`VOCAL_FORMANT_MISMATCH`, the "elf" artifact left by large formant-frozen DSP pitch shifts).
+- A pass exports a tag-stripped `release.mp3` (or `.wav`). If every attempt fails, no release is exported and the command exits 3 with the best attempt, the failed gates, and `next_actions`. `--allow-best-effort` exports the best failing attempt only as `best_effort.*`.
+
+Failure codes: `VOCAL_FORMANT_MISMATCH`, `PIERCING_HIGH_OCTAVE`, `MISSING_REQUIRED_ANCHOR`, `LYRIC_RECALL_LOW`, `LYRIC_QA_UNAVAILABLE`, `BRIDGE_GENDER_MISMATCH`, `CLIPPING_OR_SEAM`, `TRAILING_SILENCE_LONG`, `RENDER_FAILED`, `QA_GATE_FAILED`. Remediation actions: `forbid_large_dsp_pitch_shift` and native re-render for elf vocals; `strengthen_low_register_caption` plus `swap_reference_anchor` (with `--low-register-reference`) for piercing register; `raise_vocal_prominence` for lyric misses; `trim_silence`; `remaster_linear`; and `reroll_seed`.
+
+**DSP pitch-shift guardrail.** `melos pitch-shift` refuses shifts larger than +/-2.0 semitones (exit 2, `DSP_PITCH_SHIFT_BLOCKED`) unless `--allow-unsafe-pitch-shift` is passed, because large DSP shifts keep the original formants and cause elf vocals. The limit is configurable with `qa.max_dsp_pitch_shift_semitones`. Fix register problems with a native re-render or cover anchored to a low-register reference instead.
 
 ## Native Hermes Agent plugin
 

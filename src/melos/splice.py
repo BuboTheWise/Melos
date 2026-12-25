@@ -238,3 +238,19 @@ def splice_bookends(
         )
 
     return {"audio": np.clip(out, -1.0, 1.0), "applied": applied}
+
+
+def guard_splice_pitch_shift(
+    semitones: float | None,
+    *,
+    allow_unsafe_pitch_shift: bool = False,
+    qa_config: dict[str, Any] | None = None,
+) -> None:
+    """Reject splice/repair requests that ask for a DSP pitch shift beyond +/-2 semitones."""
+    if semitones is None:
+        return
+    from melos.pitch_guard import assert_dsp_pitch_shift_allowed
+
+    assert_dsp_pitch_shift_allowed(
+        float(semitones), allow_unsafe=allow_unsafe_pitch_shift, qa_config=qa_config
+    )

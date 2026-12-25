@@ -755,6 +755,31 @@ def build_prescriptive_hints(gates: dict[str, dict[str, Any]]) -> list[dict[str,
             }
         )
 
+    nat = gates.get("vocal_naturalness", {})
+    if nat.get("status") == "fail":
+        spans = nat.get("flagged_spans", [])
+        where = (
+            f" First flagged span {spans[0]['start_s']:.1f}s-{spans[0]['end_s']:.1f}s."
+            if spans
+            else ""
+        )
+        hints.append(
+            {
+                "gate": "vocal_naturalness",
+                "code": "VOCAL_FORMANT_MISMATCH",
+                "severity": "error",
+                "action": "forbid_large_dsp_pitch_shift",
+                "message": (
+                    "Unnatural formant-mismatch ('elf') vocal timbre: a low fundamental with the "
+                    "upper formants of a much higher voice, typical of a large formant-frozen DSP "
+                    "pitch shift." + where + " Do not pitch-shift with DSP; re-render natively."
+                ),
+                "suggested_command": (
+                    "melos produce job.json --json (native re-render anchored to a low-register reference)"
+                ),
+            }
+        )
+
     grit = gates.get("backing_grit", {})
     if grit.get("status") == "fail":
         hints.append(
@@ -913,6 +938,17 @@ def evaluate_audio(
             mix, sr, vocal_profile=effective_vocal_profile, thresholds=cfg
         )
         gates["register"] = check_register(mix, sr)
+
+    # Vocal naturalness / formant-mismatch ("elf") gate. Enabled by default;
+    # qa.require_natural_vocals=false reports it without failing.
+    from melos.naturalness import check_vocal_naturalness
+
+    nat_src, nat_sr = (v_samples, v_sr) if vocal_stem is not None else (mix, sr)
+    nat = check_vocal_naturalness(nat_src, nat_sr, cfg)
+    if nat["status"] == "fail" and not bool(cfg.get("require_natural_vocals", True)):
+        nat["status"] = "reported"
+        nat["detail"] += " (require_natural_vocals=false: reported only)"
+    gates["vocal_naturalness"] = nat
 
     if backing_stem is not None:
         b_samples, b_sr = read_wav(backing_stem)

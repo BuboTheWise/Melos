@@ -23,7 +23,7 @@ from melos.bootstrap import bootstrap
 from melos.doctor import run_doctor
 from melos.critic import DEFAULT_CRITIC_MODEL, run_audio_critic
 from melos.intent import init_lyric_intent, validate_lyric_intent
-from melos.orchestrator import plan_routing
+from melos.orchestrator import plan_routing, run_qa_loop
 from melos.profiles import export_sonic_profile, export_sonic_profile_bundle, import_sonic_profile
 from melos.provenance import verify_manifest
 from melos.qa import evaluate_audio
@@ -434,6 +434,71 @@ def _cmd_style_sweep(args: argparse.Namespace) -> int:
     return 0 if report.get("ok") else 2
 
 
+
+def _cmd_produce(args: argparse.Namespace) -> int:
+    out_dir = args.out_dir or str(Path(args.job).with_suffix("")) + "_produce"
+    report = run_qa_loop(
+        args.job,
+        out_dir=out_dir,
+        max_attempts=args.max_attempts,
+        must_contain=args.must_contain or [],
+        max_above_380=args.max_above_380,
+        min_lyric_recall=args.min_lyric_recall,
+        require_natural_vocals=args.require_natural_vocals,
+        no_ship_on_fail=args.no_ship_on_fail,
+        allow_best_effort=args.allow_best_effort,
+        max_trailing_silence_s=args.max_trailing_silence_s,
+        low_register_reference=args.low_register_reference,
+        device=args.device,
+        separate=not args.no_separate,
+        critic=args.critic,
+    )
+    if args.json:
+        _emit(report, True)
+    else:
+        print(f"status: {report.get('status')}")
+        print(f"attempts_used: {report.get('attempts_used')}")
+        print(f"shipped_file: {report.get('shipped_file')}")
+        for a in report.get("attempts", []):
+            print(
+                f"attempt {a['attempt']} seed={a['seed']} {a['status']} "
+                f"failures={','.join(a.get('failure_codes', [])) or '-'} "
+                f"remediation={','.join(a.get('remediation_applied', [])) or '-'}"
+            )
+        for na in report.get("next_actions", []):
+            print(f"next [{na['code']}]: {na['hint']} ({', '.join(na['actions'])})")
+        if report.get("message"):
+            print(report["message"])
+        for e in report.get("errors", []) or []:
+            print(f"error: {e}")
+    return int(report.get("exit_code", 0 if report.get("ok") else 3))
+
+
+def _cmd_pitch_shift(args: argparse.Namespace) -> int:
+    from melos.pitch_guard import PitchShiftGuardrailError, dsp_pitch_shift
+
+    samples, sr = read_wav(args.audio)
+    try:
+        out, verdict = dsp_pitch_shift(
+            samples, sr, args.semitones, allow_unsafe=args.allow_unsafe_pitch_shift
+        )
+    except PitchShiftGuardrailError as exc:
+        _emit(
+            {
+                "ok": False,
+                "code": PitchShiftGuardrailError.code,
+                "error": str(exc),
+                "recommended_action": "rerender_native_with_low_register_anchor",
+                "suggested_command": "melos produce job.json --json",
+            },
+            args.json,
+        )
+        return 2
+    write_wav(args.out, out, sr)
+    _emit({"ok": True, "out": Path(args.out).name, "guardrail": verdict}, args.json)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="melos",
@@ -639,6 +704,53 @@ def build_parser() -> argparse.ArgumentParser:
     p_ss.add_argument("--device", default="auto")
     p_ss.add_argument("--json", action="store_true")
     p_ss.set_defaults(func=_cmd_style_sweep)
+
+    p_prod = sub.add_parser(
+        "produce",
+        aliases=["qa-loop"],
+        help="Closed-loop render, QA, reject, remediate, and retry until QA passes.",
+    )
+    p_prod.add_argument("job", help="Path to job.json")
+    p_prod.add_argument("--out-dir", help="Output directory for attempts, release, and manifest")
+    p_prod.add_argument("--max-attempts", type=int, default=3)
+    p_prod.add_argument("--must-contain", action="append", default=[], help="Required lyric word (repeatable)")
+    p_prod.add_argument("--max-above-380", type=float, default=0.10, help="Max share of voiced frames above 380 Hz")
+    p_prod.add_argument("--min-lyric-recall", type=float, default=0.70)
+    p_prod.add_argument(
+        "--require-natural-vocals",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Fail takes with formant-mismatch ('elf') vocals (default: true)",
+    )
+    p_prod.add_argument(
+        "--no-ship-on-fail",
+        dest="no_ship_on_fail",
+        action="store_true",
+        default=True,
+        help="Refuse to export a release when all attempts fail (default: true)",
+    )
+    p_prod.add_argument(
+        "--ship-on-fail",
+        dest="no_ship_on_fail",
+        action="store_false",
+        help="Allow shipping the best failing attempt (same as --allow-best-effort)",
+    )
+    p_prod.add_argument("--allow-best-effort", action="store_true", help="Export best failing attempt as best_effort.*")
+    p_prod.add_argument("--max-trailing-silence-s", type=float, default=3.0)
+    p_prod.add_argument("--low-register-reference", help="Reference slice used when remediation swaps the anchor")
+    p_prod.add_argument("--device", default="auto", choices=["auto", "cuda", "rocm", "xpu", "cpu"])
+    p_prod.add_argument("--no-separate", action="store_true", help="Skip stem separation; vocal gates run on the mix")
+    p_prod.add_argument("--critic", action="store_true", help="Also run the optional Tier 2 critic")
+    p_prod.add_argument("--json", action="store_true")
+    p_prod.set_defaults(func=_cmd_produce)
+
+    p_ps = sub.add_parser("pitch-shift", help="Guarded DSP pitch shift (refuses shifts beyond +/-2 semitones).")
+    p_ps.add_argument("audio", help="Input WAV")
+    p_ps.add_argument("--semitones", type=float, required=True)
+    p_ps.add_argument("--out", required=True)
+    p_ps.add_argument("--allow-unsafe-pitch-shift", action="store_true", help="Explicitly bypass the guardrail")
+    p_ps.add_argument("--json", action="store_true")
+    p_ps.set_defaults(func=_cmd_pitch_shift)
 
     return ap
 

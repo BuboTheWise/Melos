@@ -382,3 +382,11 @@ Two goals follow from keeping this beside the lyrics:
 2. Melos can emit clean liner notes and song documentation for listeners from the same structured source.
 
 `melos intent init` writes the template. `melos intent validate` checks that the required sections are present: Core Thesis, Stanza-by-Stanza Breakdown, and Liner Notes. A sonic-profile bundle may carry an intent template, but the track's own intent text stays in the song project.
+
+## 16. Closed-loop QA, vocal naturalness, and the DSP pitch-shift guardrail
+
+`melos produce` (alias `melos qa-loop`) wraps rendering in a deterministic QA loop so a small local model needs one verb: VRAM handoff, seeded render, full Tier 1 QA, scoring, and a manifest record per attempt. A passing take is mastered and exported with tags stripped. A failing take triggers the remediation for its highest-priority failure code, in this order: `VOCAL_FORMANT_MISMATCH`, `PIERCING_HIGH_OCTAVE`, `MISSING_REQUIRED_ANCHOR`, `LYRIC_RECALL_LOW`, `LYRIC_QA_UNAVAILABLE`, `BRIDGE_GENDER_MISMATCH`, `CLIPPING_OR_SEAM`, `TRAILING_SILENCE_LONG`. When all attempts fail, no release is exported unless best-effort shipping is explicitly requested, and the exit code is non-zero with prescriptive `next_actions`.
+
+The vocal naturalness gate (`vocal_naturalness` in `melos qa`) looks at low-register voiced windows (median F0 at or below 260 Hz) of the vocal stem. It flags windows where at least two of these indicate a vocal tract from a higher voice: LPC F2 at or above 2100 Hz, a high F2-to-F0 ratio, a high spectral-envelope centroid relative to F0, a large share of envelope energy above 2.5 kHz, or periodic amplitude-modulation roughness near the pitch rate. The gate fails when more than 25% of those windows are flagged. Thresholds are `qa.natural_*` settings, and `qa.require_natural_vocals: false` makes the gate report only.
+
+DSP pitch shifts are limited to +/-2.0 semitones by default (`qa.max_dsp_pitch_shift_semitones`). Larger shifts are refused by `melos pitch-shift`, by mastering, and by splice guard checks unless an explicit unsafe override is given, and even then the naturalness gate still applies.

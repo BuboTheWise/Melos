@@ -360,3 +360,10 @@ def plan_routing(
         "worker_probes": probes,
         "assignments": assignments,
     }
+
+
+def run_qa_loop(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    """Closed-loop QA-and-retry engine (see melos.qa_loop.run_qa_loop)."""
+    from melos.qa_loop import run_qa_loop as _run
+
+    return _run(*args, **kwargs)

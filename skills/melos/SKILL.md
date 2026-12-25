@@ -15,6 +15,10 @@ On ~16 GB unified-memory hosts (APUs), pass `--unload-ollama` on heavy passes (`
 
 | User Listening Feedback | Action |
 |---|---|
+| Produce a finished track (default) | `melos produce job.json --must-contain <required_word> --json` (alias `melos qa-loop`). It renders, runs QA, rejects bad takes, remediates, and retries automatically. Use this instead of one-shot renders or manual DSP edits |
+| Loop exits non-zero | Read `best_attempt_failure_codes` and `next_actions[]`, apply the listed action, and rerun `melos produce`. Never ship an attempt that failed QA |
+| Vocals sound like an elf, goblin, or chipmunk | `VOCAL_FORMANT_MISMATCH`: never DSP pitch-shift by more than 2 semitones. Rerun `melos produce` so it re-renders natively with a low-register anchor |
+| Choruses too high or piercing | `PIERCING_HIGH_OCTAVE`: rerun `melos produce --low-register-reference <slice.wav>`; the loop strengthens the low-register caption and swaps the anchor |
 | New north star chosen | `melos analyze <north_star.wav> --out-dir <cache_dir> --json` (run once; reuse `analysis.json`) |
 | Check a candidate render | `melos qa <candidate.wav> --vocal-stem <voc.wav> --north-star <ns.wav> --vocal-profile <profile> --json` — read `hints[]` and run the suggested command |
 | Single word slurred or mispronounced | `melos fix-word --src-mix <mix.wav> --src-vocal <voc.wav> --patch-vocal <patch.wav> --analysis <analysis.json> --word <word> --out <out.wav> --json` |
@@ -28,6 +32,8 @@ On ~16 GB unified-memory hosts (APUs), pass `--unload-ollama` on heavy passes (`
 | Start from a community sound | `melos profile import <name>.sonic.json --dest-dir <project_dir> --json` |
 
 ## Rules
+
+- Default to the closed-loop verb `melos produce` for new renders. Do not fix register or timbre problems with manual DSP pitch shifts; shifts beyond +/-2 semitones are refused by `melos pitch-shift`.
 
 - Captions are **positive-only** (no negations like "no", "not", "without", "never").
 - `qa.vocal_profile` defaults to `"any"`; only constrain it when the user's project asks for `single_female`, `single_male`, `duet`, or `instrumental`.

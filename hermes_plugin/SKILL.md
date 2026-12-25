@@ -13,3 +13,5 @@ Rules:
 - Captions are always positive-only (no negations).
 - Never hardcode vocal constraints; read `qa.vocal_profile` from the song project profile or job.
 - Never commit `~/.hermes/melos-workers.json` or modify `~/.hermes/hermes-agent`.
+- For finished tracks, prefer the closed-loop CLI verb `melos produce job.json --json` (alias `melos qa-loop`) over one-shot `music_render` calls. It renders, runs QA (including the vocal naturalness / formant-mismatch "elf" gate), rejects bad takes, remediates deterministically, and retries. If it exits non-zero, follow `next_actions[]`; never ship a take that failed QA.
+- Never fix vocal register with a DSP pitch shift larger than +/-2 semitones; large formant-frozen shifts cause elf vocals. Re-render natively with a low-register reference anchor instead.

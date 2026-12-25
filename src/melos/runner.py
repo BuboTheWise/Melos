@@ -40,8 +40,24 @@ def linear_master(
     *,
     target_lufs: float = -16.0,
     true_peak_ceiling_dbtp: float = -1.0,
+    pitch_shift_semitones: float | None = None,
+    allow_unsafe_pitch_shift: bool = False,
+    qa_config: dict[str, Any] | None = None,
 ) -> tuple[np.ndarray, dict[str, float]]:
-    """Apply pure linear gain to target_lufs while enforcing true-peak ceiling."""
+    """Apply pure linear gain to target_lufs while enforcing true-peak ceiling.
+
+    Mastering never pitch-shifts by default. If a caller requests a DSP pitch
+    shift, it is refused when it exceeds +/-2.0 semitones unless
+    allow_unsafe_pitch_shift is set (formant-mismatch "elf" guardrail).
+    """
+    if pitch_shift_semitones is not None:
+        from melos.pitch_guard import assert_dsp_pitch_shift_allowed
+
+        assert_dsp_pitch_shift_allowed(
+            float(pitch_shift_semitones),
+            allow_unsafe=allow_unsafe_pitch_shift,
+            qa_config=qa_config,
+        )
     x = np.asarray(samples, dtype=np.float32)
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=True) as tf:
         write_wav(tf.name, x, sr)
