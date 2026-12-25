@@ -1,0 +1,48 @@
+{
+  "schema": "melos-sonic-profile/1",
+  "id": "ambient-modular-drone",
+  "name": "Ambient Modular Drone",
+  "genre": "ambient modular drone",
+  "mood": "dark, spacious, meditative",
+  "bpm": 78,
+  "keyscale": "C minor",
+  "target_lufs": -18.0,
+  "caption": "Evolving dark modular synth pads, deep sub textures, sparse metallic shimmer, slow spacious instrumental soundscape",
+  "caption_recipe": "Evolving dark modular synth pads, deep sub textures, sparse metallic shimmer, slow spacious instrumental soundscape",
+  "vocal_profile": "instrumental",
+  "tags": [
+    "ambient",
+    "drone",
+    "modular",
+    "instrumental",
+    "dark",
+    "spacious"
+  ],
+  "description": "Slow evolving modular pads and sub textures with sparse metallic shimmer, fully instrumental.",
+  "target_baselines": {
+    "vocal_register": "instrumental",
+    "median_f0_hz": null,
+    "backing_grit_share": [
+      0.0,
+      0.02
+    ],
+    "integrated_lufs": -18.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "baselines": {
+    "vocal_register": "instrumental",
+    "median_f0_hz": null,
+    "backing_grit_share": [
+      0.0,
+      0.02
+    ],
+    "integrated_lufs": -18.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "license": "CC0-1.0",
+  "qa": {
+    "vocal_profile": "instrumental",
+    "style_gates": "off"
+  },
+  "reference_slice": null
+}

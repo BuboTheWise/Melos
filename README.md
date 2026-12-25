@@ -17,6 +17,37 @@ A core Melos idea is **sharing a sound**. A portable sonic profile lets someone 
 
 A profile is `profile.json` plus anonymized target acoustic baselines taken from the north-star `analysis.json`, a positive-only caption recipe, and optionally a CC0 or self-owned reference slice of about 30 seconds, or a LoRA adapter. It must not contain copyrighted third-party audio or personal metadata. Export and import use `melos profile export` and `melos profile import`, either as `melos-sonic-profile/1` JSON or as a verified `.melos-profile.zip` bundle.
 
+## Starter Style Library
+
+Melos ships a curated library of 12 portable Sonic Profiles in [`src/melos/data/styles/`](src/melos/data/styles/), packaged inside the installed `melos` package (see also [`profiles/README.md`](profiles/README.md)). Each style is a song-agnostic `melos-sonic-profile/1` JSON file described only by musical and acoustic traits: genre, mood, BPM, key, loudness target, a positive-only caption, tags, and target register, grit, and loudness baselines. No audio is bundled.
+
+Library styles keep `qa.vocal_profile` neutral (`"any"`), except the instrumental ambient style (`"instrumental"`). A song project applies its own vocal constraint at sweep time with `--vocal-profile`.
+
+| Style id | BPM | Key | Character |
+|---|---:|---|---|
+| `dark-techno-electroclash` | 126 | D minor | Cold underground club techno, distorted analog bass, dry beat-locked chest-voice vocal |
+| `electro-industrial-grit` | 112 | D minor | Down-tuned industrial guitars, mechanical drums, smoky raspy whisper-to-snarl vocal |
+| `darkwave-post-punk` | 122 | A minor | Chorus-drenched bass guitar, gated drums, brooding synth pads, detached vocal |
+| `trip-hop-noir` | 86 | C minor | Swung downtempo breakbeat, deep sub-bass, vinyl warmth, close-mic vocal |
+| `cyberpunk-neurofunk-dnb` | 172 | F minor | Rolling breakbeats, growling reese bass, sharp rhythmic vocal |
+| `dark-americana-outlaw` | 96 | E minor | Gritty acoustic and slide guitar, stomp percussion, weathered storytelling vocal |
+| `acoustic-folk-campfire` | 92 | G major | Fingerpicked steel-string guitar, sparse upright bass, natural unhurried vocal |
+| `lofi-boom-bap` | 90 | B minor | Dusty swung breaks, warm electric piano, upfront spoken-word or rap delivery |
+| `synthwave-nightdrive` | 118 | D minor | Analog arpeggios, gated-reverb snare, retro bassline, cinematic nighttime vocal |
+| `dark-cinematic-hybrid` | 100 | D minor | Low strings, hybrid taiko and sub-bass percussion, haunting vocal that builds |
+| `crossover-punk-thrash` | 164 | E minor | Fast palm-muted guitars, tight live drums, raw shouted-sung vocal |
+| `ambient-modular-drone` | 78 | C minor | Evolving modular pads, deep sub textures, sparse metallic shimmer (instrumental) |
+
+Browse styles with `melos profile list [--tag <tag>] [--dir <custom-dir>] [--json]`. Batch-test one lyrics file across styles with `melos style-sweep`:
+
+```bash
+melos profile list --json
+melos style-sweep --lyrics lyrics.txt --profiles all --vocal-profile single_female --seeds 101,102 --dry-run --json
+melos style-sweep --lyrics lyrics.txt --profiles all --vocal-profile single_female --out-dir ./style-sweep --unload-ollama --json
+```
+
+A dry run writes one valid `melos-job/1` per style and seed under `<out-dir>/jobs/` and returns the task list plus a Mode C routing plan, so agents can fan the styles out across GPU workers when a worker roster exists (otherwise everything stays local). A live sweep renders each job, runs Tier 1 QA, and writes ranked `style-sweep-comparison.json` and `style-sweep-comparison.md`. `--mode cover --src-audio <wav>` restyles an existing recording instead of generating from text.
+
 ## Lyric Intent and Liner Notes
 
 Alongside every track's lyrics, Melos keeps a structured **Lyric Intent & Liner Notes** document (`lyrics/intent.md`). It records the song's overall thesis and a per-section Intent / Philosophy & Meaning breakdown: what each verse, chorus, bridge, and outro means, and which references and themes it anchors.
@@ -61,6 +92,8 @@ Every verb supports `--json` for deterministic automation by local LLM agents:
 - `melos cover-sweep`: plans or executes multi-variant cover sweeps with ranked `comparison.json` / `comparison.md`.
 - `melos route <job.json>`: Mode C Adaptive Orchestrator routing plan using local git-ignored `~/.hermes/melos-workers.json` with 100% local fallback.
 - `melos verify <manifest.json>`: recomputes SHA-256 hashes for outputs and QA artifacts.
+- `melos profile list`: lists the built-in Starter Style Library (plus `--dir` custom styles) with id, genre, BPM, key, mood, tags, and description; `--tag` filters.
+- `melos style-sweep --lyrics <lyrics.txt>`: builds one `melos-job/1` per selected style and seed (`--profiles`, `--styles-dir`, `--vocal-profile`, `--seeds`, `--mode text2music|cover`, `--src-audio`); `--dry-run --json` returns the task list and Mode C routing plan, and a live run writes ranked `style-sweep-comparison.json` / `style-sweep-comparison.md`.
 - `melos profile export` / `import`: portable **Shareable Sonic Profiles** (`melos-sonic-profile/1` JSON and verified `.melos-profile.zip` bundles with optional CC0/self-owned `<=30s` reference slice, SHA-256 manifest, and strict OPSEC scanning).
 - `melos intent init` / `validate`: structured **Lyric Intent & Liner Notes** (`lyrics/intent.md`) kept alongside every track's lyrics.
 

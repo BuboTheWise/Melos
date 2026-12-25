@@ -1,6 +1,6 @@
 ---
 name: melos
-description: Drive the Melos local AI music studio CLI (analyze, qa, fix-word, tighten-gap, cover-sweep, profile export/import) cleanly on 16 GB APUs and workstations.
+description: Drive the Melos local AI music studio CLI (analyze, qa, fix-word, tighten-gap, cover-sweep, profile list/export/import, style-sweep) cleanly on 16 GB APUs and workstations.
 ---
 
 # Melos Studio Skill
@@ -23,6 +23,8 @@ On ~16 GB unified-memory hosts (APUs), pass `--unload-ollama` on heavy passes (`
 | Validate before rendering | `melos validate job.json --json` |
 | Verify output provenance | `melos verify manifest.json --json` |
 | Share a sound with others | `melos profile export --name <name> --caption "<positive caption>" --analysis <analysis.json> --out <name>.sonic.json --json` |
+| Browse starter styles | `melos profile list --json` (filter with `--tag <tag>`; add `--dir <custom-dir>` for your own styles) |
+| Test lyrics across many styles | `melos style-sweep --lyrics <lyrics.txt> --profiles all --vocal-profile <profile> --dry-run --json`, then dispatch each `tasks[].job_file` using `routing_plan`; run live to get ranked `style-sweep-comparison.md` |
 | Start from a community sound | `melos profile import <name>.sonic.json --dest-dir <project_dir> --json` |
 
 ## Rules

@@ -1,0 +1,54 @@
+{
+  "schema": "melos-sonic-profile/1",
+  "id": "darkwave-post-punk",
+  "name": "Darkwave Post-Punk",
+  "genre": "darkwave / post-punk",
+  "mood": "brooding, detached, cold",
+  "bpm": 122,
+  "keyscale": "A minor",
+  "target_lufs": -14.0,
+  "caption": "Driving chorus-drenched bass guitar, cold gated drums, brooding analog synth pads, moody detached vocal",
+  "caption_recipe": "Driving chorus-drenched bass guitar, cold gated drums, brooding analog synth pads, moody detached vocal",
+  "vocal_profile": "any",
+  "tags": [
+    "darkwave",
+    "post-punk",
+    "synth",
+    "bass-driven",
+    "cold",
+    "moody"
+  ],
+  "description": "Bass-driven darkwave with gated drums, cold synth pads, and a detached moody vocal.",
+  "target_baselines": {
+    "vocal_register": "mid chest voice",
+    "median_f0_hz": [
+      140,
+      240
+    ],
+    "backing_grit_share": [
+      0.01,
+      0.05
+    ],
+    "integrated_lufs": -14.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "baselines": {
+    "vocal_register": "mid chest voice",
+    "median_f0_hz": [
+      140,
+      240
+    ],
+    "backing_grit_share": [
+      0.01,
+      0.05
+    ],
+    "integrated_lufs": -14.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "license": "CC0-1.0",
+  "qa": {
+    "vocal_profile": "any",
+    "style_gates": "off"
+  },
+  "reference_slice": null
+}

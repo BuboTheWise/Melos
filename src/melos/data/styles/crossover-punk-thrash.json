@@ -1,0 +1,55 @@
+{
+  "schema": "melos-sonic-profile/1",
+  "id": "crossover-punk-thrash",
+  "name": "Crossover Punk Thrash",
+  "genre": "crossover punk / thrash",
+  "mood": "raw, defiant, aggressive",
+  "bpm": 164,
+  "keyscale": "E minor",
+  "target_lufs": -11.0,
+  "caption": "Fast palm-muted distorted guitars, tight live punk drums, raw defiant shouted-sung vocal, energetic live room sound",
+  "caption_recipe": "Fast palm-muted distorted guitars, tight live punk drums, raw defiant shouted-sung vocal, energetic live room sound",
+  "vocal_profile": "any",
+  "tags": [
+    "punk",
+    "thrash",
+    "crossover",
+    "guitars",
+    "fast",
+    "raw",
+    "defiant"
+  ],
+  "description": "Fast palm-muted guitars and tight live drums with a raw shouted-sung vocal.",
+  "target_baselines": {
+    "vocal_register": "mid, shouted",
+    "median_f0_hz": [
+      150,
+      300
+    ],
+    "backing_grit_share": [
+      0.04,
+      0.12
+    ],
+    "integrated_lufs": -11.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "baselines": {
+    "vocal_register": "mid, shouted",
+    "median_f0_hz": [
+      150,
+      300
+    ],
+    "backing_grit_share": [
+      0.04,
+      0.12
+    ],
+    "integrated_lufs": -11.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "license": "CC0-1.0",
+  "qa": {
+    "vocal_profile": "any",
+    "style_gates": "off"
+  },
+  "reference_slice": null
+}

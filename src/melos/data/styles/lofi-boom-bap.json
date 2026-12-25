@@ -1,0 +1,55 @@
+{
+  "schema": "melos-sonic-profile/1",
+  "id": "lofi-boom-bap",
+  "name": "Lo-Fi Boom Bap",
+  "genre": "lo-fi hip-hop / boom bap",
+  "mood": "dusty, laid-back, focused",
+  "bpm": 90,
+  "keyscale": "B minor",
+  "target_lufs": -14.0,
+  "caption": "Dusty swung drum breaks, warm Rhodes electric piano, crisp upfront rhythmic spoken-word rap delivery, mellow tape warmth",
+  "caption_recipe": "Dusty swung drum breaks, warm Rhodes electric piano, crisp upfront rhythmic spoken-word rap delivery, mellow tape warmth",
+  "vocal_profile": "any",
+  "tags": [
+    "hip-hop",
+    "boom-bap",
+    "lofi",
+    "spoken-word",
+    "rap",
+    "dusty",
+    "rhodes"
+  ],
+  "description": "Dusty swung breaks and warm electric piano under crisp spoken-word or rap delivery.",
+  "target_baselines": {
+    "vocal_register": "spoken, mid",
+    "median_f0_hz": [
+      100,
+      220
+    ],
+    "backing_grit_share": [
+      0.0,
+      0.03
+    ],
+    "integrated_lufs": -14.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "baselines": {
+    "vocal_register": "spoken, mid",
+    "median_f0_hz": [
+      100,
+      220
+    ],
+    "backing_grit_share": [
+      0.0,
+      0.03
+    ],
+    "integrated_lufs": -14.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "license": "CC0-1.0",
+  "qa": {
+    "vocal_profile": "any",
+    "style_gates": "off"
+  },
+  "reference_slice": null
+}

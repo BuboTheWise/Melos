@@ -1,0 +1,54 @@
+{
+  "schema": "melos-sonic-profile/1",
+  "id": "acoustic-folk-campfire",
+  "name": "Acoustic Folk Campfire",
+  "genre": "acoustic folk",
+  "mood": "warm, intimate, unhurried",
+  "bpm": 92,
+  "keyscale": "G major",
+  "target_lufs": -16.0,
+  "caption": "Warm fingerpicked steel-string guitar, sparse upright bass, intimate natural unhurried vocal, gentle campfire warmth",
+  "caption_recipe": "Warm fingerpicked steel-string guitar, sparse upright bass, intimate natural unhurried vocal, gentle campfire warmth",
+  "vocal_profile": "any",
+  "tags": [
+    "folk",
+    "acoustic",
+    "campfire",
+    "fingerpicked",
+    "warm",
+    "intimate"
+  ],
+  "description": "Warm fingerpicked guitar and sparse upright bass with a natural, unhurried vocal.",
+  "target_baselines": {
+    "vocal_register": "natural mid",
+    "median_f0_hz": [
+      120,
+      240
+    ],
+    "backing_grit_share": [
+      0.0,
+      0.02
+    ],
+    "integrated_lufs": -16.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "baselines": {
+    "vocal_register": "natural mid",
+    "median_f0_hz": [
+      120,
+      240
+    ],
+    "backing_grit_share": [
+      0.0,
+      0.02
+    ],
+    "integrated_lufs": -16.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "license": "CC0-1.0",
+  "qa": {
+    "vocal_profile": "any",
+    "style_gates": "off"
+  },
+  "reference_slice": null
+}

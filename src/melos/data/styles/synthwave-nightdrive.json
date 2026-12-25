@@ -1,0 +1,54 @@
+{
+  "schema": "melos-sonic-profile/1",
+  "id": "synthwave-nightdrive",
+  "name": "Synthwave Night Drive",
+  "genre": "synthwave",
+  "mood": "cinematic, nocturnal, propulsive",
+  "bpm": 118,
+  "keyscale": "D minor",
+  "target_lufs": -13.0,
+  "caption": "Lush analog arpeggiators, punchy gated-reverb snare, driving retro bassline, cinematic nighttime vocal, wide shimmering pads",
+  "caption_recipe": "Lush analog arpeggiators, punchy gated-reverb snare, driving retro bassline, cinematic nighttime vocal, wide shimmering pads",
+  "vocal_profile": "any",
+  "tags": [
+    "synthwave",
+    "retro",
+    "electronic",
+    "nightdrive",
+    "cinematic",
+    "arpeggio"
+  ],
+  "description": "Retro analog arpeggios, gated snare, and a driving bassline with a cinematic nighttime vocal.",
+  "target_baselines": {
+    "vocal_register": "mid",
+    "median_f0_hz": [
+      140,
+      250
+    ],
+    "backing_grit_share": [
+      0.0,
+      0.03
+    ],
+    "integrated_lufs": -13.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "baselines": {
+    "vocal_register": "mid",
+    "median_f0_hz": [
+      140,
+      250
+    ],
+    "backing_grit_share": [
+      0.0,
+      0.03
+    ],
+    "integrated_lufs": -13.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "license": "CC0-1.0",
+  "qa": {
+    "vocal_profile": "any",
+    "style_gates": "off"
+  },
+  "reference_slice": null
+}

@@ -28,8 +28,9 @@ from melos.profiles import export_sonic_profile, export_sonic_profile_bundle, im
 from melos.provenance import verify_manifest
 from melos.qa import evaluate_audio
 from melos.runner import run_cover_sweep, run_fix_word, run_job
-from melos.schema import DEFAULT_VOCAL_PROFILE, validate_job
+from melos.schema import DEFAULT_VOCAL_PROFILE, VALID_VOCAL_PROFILES, validate_job
 from melos.splice import tighten_gap
+from melos.style_library import list_styles, style_sweep
 from melos.vram import vram_handoff
 
 
@@ -360,6 +361,66 @@ def _cmd_profile_import(args: argparse.Namespace) -> int:
     return 0
 
 
+
+
+def _cmd_profile_list(args: argparse.Namespace) -> int:
+    try:
+        report = list_styles(tag=args.tag, styles_dir=args.dir)
+    except ValueError as exc:
+        _emit({"ok": False, "error": str(exc)}, args.json)
+        return 2
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(f"{report['count']} style(s)" + (f" tagged '{args.tag}'" if args.tag else ""))
+        for st in report["styles"]:
+            tags = ",".join(st["tags"])
+            print(
+                f"{st['id']} | {st['genre']} | {st['bpm']} BPM | {st['keyscale']} | "
+                f"{st['mood']} | vocals={st['vocal_profile']} | tags={tags}"
+            )
+            print(f"    {st['description']}")
+        print(report["hint"])
+    return 0
+
+
+def _cmd_style_sweep(args: argparse.Namespace) -> int:
+    try:
+        report = style_sweep(
+            lyrics_path=args.lyrics,
+            profiles=args.profiles,
+            styles_dir=args.styles_dir,
+            vocal_profile=args.vocal_profile,
+            seeds=args.seeds,
+            mode=args.mode,
+            src_audio=args.src_audio,
+            out_dir=args.out_dir,
+            dry_run=args.dry_run,
+            unload_ollama=args.unload_ollama,
+            roster_path=args.roster,
+            device=args.device,
+        )
+    except ValueError as exc:
+        _emit({"ok": False, "error": str(exc)}, args.json)
+        return 2
+    if args.json:
+        print(json.dumps(report, indent=2))
+    elif report["dry_run"]:
+        print(f"dry run: {report['task_count']} task(s) across {len(report['styles'])} style(s)")
+        for t in report["tasks"]:
+            print(f"{t['task_id']} | vocals={t['vocal_profile']} | {t['job_file']}")
+        plan = report["routing_plan"]
+        print(f"routing: {plan['mode']} ({plan['reason']})")
+        for a in plan["assignments"]:
+            print(f"  {a['variant_id']} seed={a['seed']} -> {a['target']}")
+    else:
+        print(f"style sweep: {len(report['ranked'])} render(s); winner: {report['winner']}")
+        for r in report["ranked"]:
+            print(f"{r['rank']}. {r['style_id']} seed={r['seed']} qa={r['qa_status']} {r['master_wav'] or ''}")
+        print(f"comparison: {report['comparison_json']}, {report['comparison_md']}")
+    return 0 if report.get("ok") else 2
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="melos",
@@ -515,7 +576,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_iv.add_argument("--json", action="store_true")
     p_iv.set_defaults(func=_cmd_intent_validate)
 
-    p_prof = sub.add_parser("profile", help="Export or import portable Sonic Profiles.")
+    p_prof = sub.add_parser("profile", help="List, export, or import portable Sonic Profiles.")
     psub = p_prof.add_subparsers(dest="profile_cmd", required=True)
 
     p_pe = psub.add_parser("export", help="Export a shareable melos-sonic-profile/1 JSON or .melos-profile.zip bundle.")
@@ -541,7 +602,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_pi.add_argument("--json", action="store_true")
     p_pi.set_defaults(func=_cmd_profile_import)
 
+    p_pl = psub.add_parser("list", help="List built-in starter library styles (plus optional custom styles).")
+    p_pl.add_argument("--tag", help="Only show styles carrying this tag (e.g. cyberpunk, acoustic)")
+    p_pl.add_argument("--dir", help="Optional custom styles directory merged with the built-in library")
+    p_pl.add_argument("--json", action="store_true")
+    p_pl.set_defaults(func=_cmd_profile_list)
+
+    p_ss = sub.add_parser("style-sweep", help="Batch-test lyrics across the Starter Style Library.")
+    p_ss.add_argument("--lyrics", required=True, help="Lyrics text file")
+    p_ss.add_argument("--profiles", default="all", help="Comma-separated style ids, or 'all' (default)")
+    p_ss.add_argument("--styles-dir", help="Optional custom styles directory merged with the built-in library")
+    p_ss.add_argument("--vocal-profile", choices=sorted(VALID_VOCAL_PROFILES), help="Override qa.vocal_profile for every style (e.g. single_female)")
+    p_ss.add_argument("--seeds", default="101", help="Comma-separated seeds (default: 101)")
+    p_ss.add_argument("--mode", choices=["text2music", "cover"], default="text2music")
+    p_ss.add_argument("--src-audio", help="Source audio for --mode cover")
+    p_ss.add_argument("--out-dir", help="Output directory (default: ./style-sweep)")
+    p_ss.add_argument("--dry-run", action="store_true", help="Write jobs and routing plan without rendering")
+    p_ss.add_argument("--unload-ollama", action="store_true", help="Unload Ollama models before rendering")
+    p_ss.add_argument("--roster", help="Worker roster for the routing plan (default: ~/.hermes/melos-workers.json)")
+    p_ss.add_argument("--device", default="auto")
+    p_ss.add_argument("--json", action="store_true")
+    p_ss.set_defaults(func=_cmd_style_sweep)
+
     return ap
+
 
 
 def main(argv: list[str] | None = None) -> int:

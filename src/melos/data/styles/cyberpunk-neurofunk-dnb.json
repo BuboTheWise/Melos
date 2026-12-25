@@ -1,0 +1,54 @@
+{
+  "schema": "melos-sonic-profile/1",
+  "id": "cyberpunk-neurofunk-dnb",
+  "name": "Cyberpunk Neurofunk Drum and Bass",
+  "genre": "neurofunk drum and bass",
+  "mood": "tense, fast, razor-sharp",
+  "bpm": 172,
+  "keyscale": "F minor",
+  "target_lufs": -11.0,
+  "caption": "Fast crisp rolling breakbeats, growling reese bass, razor-sharp rhythmic vocal delivery, futuristic cyberpunk energy",
+  "caption_recipe": "Fast crisp rolling breakbeats, growling reese bass, razor-sharp rhythmic vocal delivery, futuristic cyberpunk energy",
+  "vocal_profile": "any",
+  "tags": [
+    "electronic",
+    "drum-and-bass",
+    "neurofunk",
+    "cyberpunk",
+    "fast",
+    "bass-driven"
+  ],
+  "description": "Fast rolling breakbeats and growling reese bass with sharp rhythmic vocal delivery.",
+  "target_baselines": {
+    "vocal_register": "mid, rhythmic",
+    "median_f0_hz": [
+      150,
+      260
+    ],
+    "backing_grit_share": [
+      0.03,
+      0.1
+    ],
+    "integrated_lufs": -11.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "baselines": {
+    "vocal_register": "mid, rhythmic",
+    "median_f0_hz": [
+      150,
+      260
+    ],
+    "backing_grit_share": [
+      0.03,
+      0.1
+    ],
+    "integrated_lufs": -11.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "license": "CC0-1.0",
+  "qa": {
+    "vocal_profile": "any",
+    "style_gates": "off"
+  },
+  "reference_slice": null
+}

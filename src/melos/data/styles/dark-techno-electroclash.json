@@ -1,0 +1,55 @@
+{
+  "schema": "melos-sonic-profile/1",
+  "id": "dark-techno-electroclash",
+  "name": "Dark Techno Electroclash",
+  "genre": "dark techno / electroclash",
+  "mood": "cold, driving, underground",
+  "bpm": 126,
+  "keyscale": "D minor",
+  "target_lufs": -13.0,
+  "caption": "Cold underground cyberpunk club production, driving four-on-the-floor kick, gritty distorted analog bass, tight industrial hi-hats, dry deadpan beat-locked chest-voice vocal",
+  "caption_recipe": "Cold underground cyberpunk club production, driving four-on-the-floor kick, gritty distorted analog bass, tight industrial hi-hats, dry deadpan beat-locked chest-voice vocal",
+  "vocal_profile": "any",
+  "tags": [
+    "electronic",
+    "techno",
+    "electroclash",
+    "cyberpunk",
+    "club",
+    "dark",
+    "driving"
+  ],
+  "description": "Cold underground club techno with a distorted analog bass and a dry, beat-locked chest-voice vocal.",
+  "target_baselines": {
+    "vocal_register": "low chest voice",
+    "median_f0_hz": [
+      150,
+      230
+    ],
+    "backing_grit_share": [
+      0.02,
+      0.07
+    ],
+    "integrated_lufs": -13.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "baselines": {
+    "vocal_register": "low chest voice",
+    "median_f0_hz": [
+      150,
+      230
+    ],
+    "backing_grit_share": [
+      0.02,
+      0.07
+    ],
+    "integrated_lufs": -13.0,
+    "true_peak_dbtp_max": -1.0
+  },
+  "license": "CC0-1.0",
+  "qa": {
+    "vocal_profile": "any",
+    "style_gates": "off"
+  },
+  "reference_slice": null
+}
