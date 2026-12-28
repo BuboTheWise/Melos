@@ -541,3 +541,13 @@ Eight build units implement this specification. Each unit includes its own tests
 | B8 | Interactive TUI actions | `src/melos/tui.py`, `tests/test_tui_actions.py`, `tests/test_tui_dashboard.py` | B6, B7 | 12 |
 
 All tests run offline with temporary directories and synthetic data. Use injected fake backends or fake child processes; no GPU, ACE-Step installation, or model download is needed. Textual tests call `pytest.importorskip("textual")` and run `async with app.run_test(size=(120, 40))` inside `asyncio.run()`, so they do not require an additional async pytest plugin. Controller tests inject fake child commands by monkeypatching `build_command`.
+## Disconnect-Safe Detached Execution (SSH / Client Reboot Resilience)
+
+Long-running jobs launched from the TUI MUST survive client disconnects (`SIGHUP`), closed terminal windows, or remote client reboots without interrupting the active render on the GPU host:
+
+1. **Detached launch:** The controller spawns the CLI worker in its own session (`start_new_session=True`, or via `systemd-run --user --scope` when available) with stdout/stderr redirected to a persistent job log file and structured progress written to the persistent NDJSON events file, plus a small job state/PID file (`<out-dir>/.tui-job.json` with `pid`, `command`, `started_at`, `log_path`, `events_path`).
+2. **Disconnect vs. Cancel:**
+   - Exiting the TUI (`q`) or losing the SSH connection (`SIGHUP`) **detaches only**—it MUST NOT terminate the running worker.
+   - Only an explicit **Stop / Cancel** action (`x` / confirmation) sends `SIGTERM` (and cleans up child processes in the worker's process group).
+3. **Automatic reattach:** Launching `tui` against a workspace with a live `.tui-job.json` PID automatically reattaches to its event stream and log tail, restoring live progress, ETA, and status with zero interruption.
+4. **Future web/desktop parity:** Because job lifetime is decoupled from UI client lifetime, closing a browser tab or desktop client later behaves identically.
