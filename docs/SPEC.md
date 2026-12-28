@@ -403,3 +403,7 @@ The `phrasing_punch` gate is optional and profile-driven. It is skipped unless t
 `melos produce` maps these codes to caption remediations: `shorten_lyric_lines_and_add_rests`, `flatten_delivery_caption`, and `punch_backing_caption`, each followed by the next seed. Hints tell the agent to shorten lyric lines to 4-7 words, add instrumental rests, and tighten the caption toward dry staccato drums and flat deadpan delivery.
 
 The `electro-industrial-sharp` starter style (120 BPM, E minor) sets `max_voiced_duty` 0.72, `max_median_phrase_s` 2.2, `max_within_phrase_semitones` 2.5, and `min_backing_percussive_ratio` 0.28. Its baselines also target short clipped phrases of about 1.0-2.2 s, about 3 words per bar (4-7 words per line), and a backing sub-bass share below 100 Hz under 0.50.
+
+## 18. Terminal UI
+
+The planned `melos tui` is specified in [tui-spec.md](tui-spec.md). It uses the shared `ui-state/1` and `ui-event/1` contracts, also used by Opsis, on top of the existing CLI verbs and manifests. Textual is an optional `tui` extra. Future web or desktop UIs use the same read/write boundary.

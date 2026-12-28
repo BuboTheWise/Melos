@@ -115,6 +115,10 @@ Failure codes: `VOCAL_FORMANT_MISMATCH`, `PIERCING_HIGH_OCTAVE`, `MISSING_REQUIR
 
 **DSP pitch-shift guardrail.** `melos pitch-shift` refuses shifts larger than +/-2.0 semitones (exit 2, `DSP_PITCH_SHIFT_BLOCKED`) unless `--allow-unsafe-pitch-shift` is passed, because large DSP shifts keep the original formants and cause elf vocals. The limit is configurable with `qa.max_dsp_pitch_shift_semitones`. Fix register problems with a native re-render or cover anchored to a low-register reference instead.
 
+## Terminal UI (specified)
+
+The planned `melos tui job.json` dashboard shows validation, production attempts, progress, ETA, logs, and audio artifact paths in a terminal over SSH or tmux. It launches the existing CLI commands, so agents can continue to use those commands directly. See the [terminal UI specification](docs/tui-spec.md) for the shared state and event contract and the optional `tui` extra.
+
 ## Native Hermes Agent plugin
 
 Install `hermes_plugin/` into `~/.hermes/plugins/melos` (never modifying `~/.hermes/hermes-agent`). Provides `music_render`, `music_validate`, `music_doctor`, `music_library`, `music_status`, `music_job`, `music_jobs`, and `music_cancel`, a non-blocking async job queue, an optional LAN GPU worker bridge, and the Hermes Desktop `tool-media` Music Card & Music Library tab.

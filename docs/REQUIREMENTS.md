@@ -71,3 +71,15 @@ Status: **requirements stub**. Each requirement is written so it can be checked 
 | GEN-1 | No song title, persona, genre, key, tempo, or vocal constraint is hardcoded in Melos. | Code and docs review; defaults are neutral (`qa.vocal_profile` defaults to `any`). |
 | GEN-2 | Vocal constraints are set per project through the profile or `job.json` (`qa.vocal_profile`). | The same Melos install serves projects with different vocal profiles without code changes. |
 | GEN-3 | Song project data lives outside this repository. | Repository contains tooling and docs only. |
+
+## 7. Terminal UI and shared UI contract
+
+See [tui-spec.md](tui-spec.md).
+
+| ID | Requirement | Check |
+|---|---|---|
+| UI-1 | `melos` exposes `ui-state/1` from existing jobs and manifests and optional `ui-event/1` NDJSON through `--progress-jsonl`, using only the standard library. | `tests/test_ui_state.py`, `tests/test_ui_manifest.py`, `tests/test_ui_events_cli.py`. |
+| UI-2 | `melos tui` uses Textual through the optional `tui` extra; without it, the command prints the installation command and exits 2. | `tests/test_tui_cli.py`. |
+| UI-3 | The TUI displays pipeline steps, attempts, progress, ETA, logs, and artifact paths, and executes work only through existing CLI verbs. | `tests/test_tui_dashboard.py`, `tests/test_tui_actions.py`. |
+| UI-4 | Resume and re-roll preserve earlier takes; cancel and quit terminate the managed child and its descendants. | `tests/test_ui_melos_takes.py`, `tests/test_ui_controller.py`. |
+| UI-5 | A future web or desktop UI can reuse the same state, events, and CLI command boundary. | Layer 1 and controller modules do not import Textual. |
