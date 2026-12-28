@@ -10,6 +10,8 @@ build/
 # Melos local state (OPS-3: never commit worker rosters or local caches)
 melos-workers.json
 .melos/
+.tui-job.json
+.tui-job.log
 *.wav
 *.mp3
 *.flac

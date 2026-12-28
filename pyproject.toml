@@ -20,6 +20,7 @@ whisper = ["faster-whisper>=1.0"]
 separator = ["audio-separator>=0.20"]
 style = ["torch>=2.1", "transformers>=4.40"]
 dev = ["pytest>=8.0"]
+tui = ["textual>=0.86,<9"]
 
 [project.scripts]
 melos = "melos.cli:main"

@@ -121,12 +121,40 @@ def build_manifest(
     return manifest
 
 
+def atomic_write_bytes(path: str | Path, data: bytes) -> Path:
+    """Write bytes via temp file + fsync + rename so a power cut cannot tear the target."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    with tmp.open("wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, target)
+    try:
+        dir_fd = os.open(str(target.parent), os.O_RDONLY)
+    except OSError:
+        return target
+    try:
+        os.fsync(dir_fd)
+    except OSError:
+        pass
+    finally:
+        os.close(dir_fd)
+    return target
+
+
+def atomic_write_text(path: str | Path, text: str) -> Path:
+    return atomic_write_bytes(path, text.encode("utf-8"))
+
+
+def atomic_write_json(path: str | Path, payload: Any) -> Path:
+    return atomic_write_text(path, json.dumps(payload, indent=2, default=str) + "\n")
+
+
 def write_manifest(manifest: dict[str, Any], out_path: str | Path) -> Path:
-    """Write a provenance manifest JSON file."""
-    p = Path(out_path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    return p
+    """Write a provenance manifest JSON file atomically."""
+    return atomic_write_json(out_path, manifest)
 
 
 def verify_manifest(

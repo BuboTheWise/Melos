@@ -1,6 +1,6 @@
 # Melos terminal UI specification
 
-Status: **specified, not yet implemented**. This document defines `melos tui`, a keyboard-first terminal view of the Melos pipeline. Melos and Opsis implement the same `ui-state/1` and `ui-event/1` contracts independently; neither package depends on the other.
+Status: **implemented**. This document defines `melos tui`, a keyboard-first terminal view of the Melos pipeline. Melos and Opsis implement the same `ui-state/1` and `ui-event/1` contracts independently; neither package depends on the other. Human operators should start with [TUI-GUIDE.md](TUI-GUIDE.md).
 
 The existing deterministic CLI remains the only way to execute work. A small local model (about 9B) on a standalone 16 GB BC-250 box continues to drive every numbered step through the CLI, without installing or opening the TUI.
 
@@ -325,9 +325,9 @@ Add keyword arguments `resume: bool = False` and `reroll: bool = False` to `melo
 2. If neither flag is set, keep existing behavior exactly.
 3. Determine whether previous output exists: `manifest.json`, `qa_loop_report.json`, or any `attempt_*` directory in `<out-dir>`.
 4. `--resume` with a passing manifest and an existing shipped file: do not render or move files. Emit each recorded attempt as `reused`, and return a report with `schema = "melos-qa-loop/1"`, `ok = true`, `status = "pass"`, `exit_code = 0`, `attempts` from the manifest, `attempts_used` equal to their count, `shipped_file` from `manifest.qa_loop.shipped_file`, and `manifest_file = "manifest.json"`.
-5. `--resume` or `--reroll` with previous output that was not reused by rule 4: archive the previous take.
+5. `--reroll` with previous output: archive the previous take.
 6. Archiving: choose the next number after the highest existing `history/take_NN` directory, starting at `take_01`. Move only `manifest.json`, `qa_loop_report.json`, `release.mp3`, `release.wav`, `best_effort.mp3`, `best_effort.wav`, and directories matching `attempt_<digits>` into that new history directory. Leave unrelated files in place.
-7. `--resume` then runs the normal loop with the original job seeds.
+7. `--resume` of an interrupted run keeps checkpointed takes, skips finished attempts, and continues the remaining attempts with the original job seeds. Each completed take updates `manifest.json` atomically (temp file, fsync, rename). A finished failed loop with no remaining attempts returns the existing fail report without overwriting takes.
 8. `--reroll`: collect every seed from the job and from current and archived manifests. Set the in-memory job's `seeds` to `[max(collected seeds) + 9973]`, then run the normal loop. Keep the original job directory so relative input paths still resolve. Do not modify the user's `job.json`.
 9. If both `resume` and `reroll` are true in a Python call, raise `ValueError` before changing files.
 

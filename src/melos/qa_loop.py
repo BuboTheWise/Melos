@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import shutil
+import sys
 from pathlib import Path
 from typing import Any, Callable
 
@@ -31,10 +33,11 @@ from melos.analyze import separate_stems, transcribe_words
 from melos.audio_io import export_clean_audio, read_wav, to_mono, write_wav
 from melos.critic import run_audio_critic
 from melos.engine import EngineBackend
-from melos.provenance import build_manifest, write_manifest
+from melos.provenance import atomic_write_json, build_manifest, write_manifest
 from melos.qa import check_lyrics_alignment, estimate_f0_autocorr, evaluate_audio
 from melos.runner import run_job
 from melos.schema import check_positive_caption, validate_job
+from melos.ui_state import current_writer, emit_item, emit_targets
 from melos.vram import vram_handoff
 
 LOOP_SCHEMA = "melos-qa-loop/1"
@@ -445,6 +448,273 @@ def _seed_for(job: dict[str, Any], attempt: int) -> int:
     return seeds[-1] + (idx - len(seeds) + 1)
 
 
+ATTEMPT_DIR_RE = re.compile(r"^attempt_(\d+)$")
+HISTORY_TAKE_RE = re.compile(r"^take_(\d+)$")
+ARCHIVE_NAMES = (
+    "manifest.json",
+    "qa_loop_report.json",
+    "release.mp3",
+    "release.wav",
+    "best_effort.mp3",
+    "best_effort.wav",
+)
+
+
+def _progress(message: str) -> None:
+    if current_writer() is None:
+        return
+    print(message, file=sys.stderr, flush=True)
+
+
+def previous_output_exists(out_dir: str | Path) -> bool:
+    od = Path(out_dir)
+    if (od / "manifest.json").is_file() or (od / "qa_loop_report.json").is_file():
+        return True
+    if not od.is_dir():
+        return False
+    return any(ATTEMPT_DIR_RE.match(child.name) and child.is_dir() for child in od.iterdir())
+
+
+def _next_history_dir(out_dir: Path) -> Path:
+    history = out_dir / "history"
+    highest = 0
+    if history.is_dir():
+        for child in history.iterdir():
+            match = HISTORY_TAKE_RE.match(child.name)
+            if match and child.is_dir():
+                highest = max(highest, int(match.group(1)))
+    return history / f"take_{highest + 1:02d}"
+
+
+def archive_previous_take(out_dir: str | Path) -> Path | None:
+    od = Path(out_dir)
+    if not previous_output_exists(od):
+        return None
+    dest = _next_history_dir(od)
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in ARCHIVE_NAMES:
+        src = od / name
+        if src.exists():
+            shutil.move(str(src), str(dest / name))
+    if od.is_dir():
+        for child in list(od.iterdir()):
+            if child.is_dir() and ATTEMPT_DIR_RE.match(child.name):
+                shutil.move(str(child), str(dest / child.name))
+    return dest
+
+
+def _collect_seeds(job: dict[str, Any], out_dir: Path) -> list[int]:
+    seeds = [int(s) for s in job.get("seeds") or [] if isinstance(s, int) and not isinstance(s, bool)]
+    manifests = [out_dir / "manifest.json"]
+    history = out_dir / "history"
+    if history.is_dir():
+        manifests.extend(sorted(history.glob("take_*/manifest.json")))
+    for path in manifests:
+        if not path.is_file():
+            continue
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        for seed in doc.get("seeds") or []:
+            if isinstance(seed, int) and not isinstance(seed, bool):
+                seeds.append(seed)
+        for attempt in doc.get("attempts") or []:
+            if isinstance(attempt, dict) and isinstance(attempt.get("seed"), int):
+                seeds.append(int(attempt["seed"]))
+    return seeds
+
+
+def _passing_reuse_report(manifest: dict[str, Any]) -> dict[str, Any] | None:
+    qa = manifest.get("qa") if isinstance(manifest.get("qa"), dict) else {}
+    loop = manifest.get("qa_loop") if isinstance(manifest.get("qa_loop"), dict) else {}
+    shipped = loop.get("shipped_file")
+    if qa.get("status") != "pass" or not shipped:
+        return None
+    attempts = list(manifest.get("attempts") or [])
+    return {
+        "schema": LOOP_SCHEMA,
+        "ok": True,
+        "status": "pass",
+        "exit_code": 0,
+        "attempts": attempts,
+        "attempts_used": len(attempts),
+        "shipped_file": shipped,
+        "manifest_file": "manifest.json",
+    }
+
+
+_ATTEMPT_KEYS = (
+    "attempt",
+    "seed",
+    "caption",
+    "reference_audio",
+    "remediation_applied",
+    "post_process",
+    "status",
+    "failure_codes",
+    "primary_failure",
+    "next_remediation",
+    "score",
+    "checks",
+    "master",
+    "errors",
+    "analysis_notes",
+)
+
+
+def _attempt_records(attempts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: a.get(k) for k in _ATTEMPT_KEYS if k in a} for a in attempts]
+
+
+def _read_json_object(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def checkpoint_completed_takes(
+    out_dir: Path,
+    job: dict[str, Any],
+    attempts: list[dict[str, Any]],
+    *,
+    max_attempts: int,
+    must_contain: list[str],
+    max_above_380: float,
+    min_lyric_recall: float,
+    require_natural_vocals: bool,
+) -> None:
+    """Persist finished takes immediately so a power cut loses at most the in-flight take."""
+    manifest = build_manifest(
+        track=str(job["track"]),
+        render=str(job["version"]),
+        outputs=[],
+        base_dir=out_dir,
+        job_path=None,
+        caption=str(job["caption"]),
+        lyrics=_job_lyrics(job),
+        seeds=[a["seed"] for a in attempts if isinstance(a.get("seed"), int)],
+    )
+    manifest["qa"] = {"status": "running", "loop_schema": LOOP_SCHEMA}
+    manifest["qa_loop"] = {
+        "max_attempts": max_attempts,
+        "must_contain": must_contain,
+        "max_above_380": max_above_380,
+        "min_lyric_recall": min_lyric_recall,
+        "require_natural_vocals": require_natural_vocals,
+        "shipped_file": None,
+    }
+    manifest["attempts"] = _attempt_records(attempts)
+    write_manifest(manifest, out_dir / "manifest.json")
+
+
+def _completed_checkpoint_attempts(manifest: dict[str, Any] | None) -> list[dict[str, Any]]:
+    completed: list[dict[str, Any]] = []
+    for record in (manifest or {}).get("attempts") or []:
+        if not isinstance(record, dict):
+            continue
+        status = str(record.get("status") or "").strip().lower()
+        if status in {"pass", "fail", "failed"}:
+            completed.append(copy.deepcopy(record))
+    completed.sort(key=lambda item: int(item.get("attempt") or 0))
+    return completed
+
+
+def _restore_loop_state(
+    job: dict[str, Any],
+    attempts: list[dict[str, Any]],
+    *,
+    low_register_reference: str | None,
+) -> tuple[dict[str, Any], list[str]]:
+    state: dict[str, Any] = {
+        "caption": str(job["caption"]),
+        "reference_audio": job.get("reference_audio"),
+        "low_register_reference": low_register_reference,
+        "forbid_large_dsp_pitch_shift": True,
+        "trim_silence": False,
+    }
+    pending: list[str] = []
+    for record in attempts:
+        if str(record.get("caption") or ""):
+            state["caption"] = str(record["caption"])
+        actions = list(record.get("next_remediation") or [])
+        pending = actions
+        if STRENGTHEN_LOW_REGISTER_CAPTION in actions:
+            state["caption"] = _append_phrase(state["caption"], LOW_REGISTER_PHRASE)
+        if RAISE_VOCAL_PROMINENCE in actions:
+            state["caption"] = _append_phrase(state["caption"], PROMINENCE_PHRASE)
+        if "rerender_native" in actions:
+            state["caption"] = _append_phrase(state["caption"], NATURAL_TIMBRE_PHRASE)
+            if low_register_reference:
+                state["reference_audio"] = low_register_reference
+        if SWAP_REFERENCE_ANCHOR in actions and low_register_reference:
+            state["reference_audio"] = low_register_reference
+        if TRIM_SILENCE in actions:
+            state["trim_silence"] = True
+        if SHORTEN_LYRIC_LINES in actions:
+            state["caption"] = _append_phrase(state["caption"], CLIPPED_PHRASE_PHRASE)
+        if FLATTEN_DELIVERY_CAPTION in actions:
+            state["caption"] = _append_phrase(state["caption"], FLAT_DELIVERY_PHRASE)
+        if PUNCH_BACKING_CAPTION in actions:
+            state["caption"] = _append_phrase(state["caption"], PUNCH_BACKING_PHRASE)
+    return state, pending
+
+
+def _failed_resume_report(manifest: dict[str, Any], report_path: Path) -> dict[str, Any] | None:
+    qa = manifest.get("qa") if isinstance(manifest.get("qa"), dict) else {}
+    if qa.get("status") != "fail":
+        return None
+    existing = _read_json_object(report_path)
+    if existing and existing.get("schema") == LOOP_SCHEMA:
+        return existing
+    attempts = _completed_checkpoint_attempts(manifest)
+    if not attempts:
+        return None
+    best = max(attempts, key=lambda a: (a.get("score", -1e9), -int(a.get("attempt") or 0)))
+    return {
+        "schema": LOOP_SCHEMA,
+        "ok": False,
+        "status": "fail",
+        "exit_code": 3,
+        "attempts": attempts,
+        "attempts_used": len(attempts),
+        "shipped_file": (manifest.get("qa_loop") or {}).get("shipped_file"),
+        "best_attempt": best.get("attempt"),
+        "best_attempt_failure_codes": best.get("failure_codes", []),
+        "manifest_file": "manifest.json",
+    }
+
+
+def _emit_attempt_result(record: dict[str, Any], out_dir: Path) -> None:
+    attempt = int(record.get("attempt") or 0)
+    status = "passed" if record.get("status") == "pass" else "failed"
+    master = record.get("master")
+    artifact = None
+    if isinstance(master, str) and master:
+        path = Path(master)
+        if not path.is_absolute():
+            path = out_dir / path
+        if path.is_file():
+            artifact = str(path.resolve())
+    codes = record.get("failure_codes") or []
+    error = ", ".join(str(c) for c in codes) if codes else None
+    emit_item(
+        f"attempt-{attempt:02d}",
+        status,
+        stage="produce",
+        attempt=attempt,
+        seed=record.get("seed") if isinstance(record.get("seed"), int) else None,
+        artifact=artifact,
+        error=error,
+    )
+
+
 def run_qa_loop(
     job_or_path: dict[str, Any] | str | Path,
     *,
@@ -464,8 +734,12 @@ def run_qa_loop(
     separate: bool = True,
     critic: bool = False,
     install_dir: str | Path | None = None,
+    resume: bool = False,
+    reroll: bool = False,
 ) -> dict[str, Any]:
     """Run the deterministic closed QA loop and return a structured report."""
+    if resume and reroll:
+        raise ValueError("resume and reroll cannot both be true")
     if isinstance(job_or_path, dict):
         job = copy.deepcopy(job_or_path)
         job_dir = None
@@ -477,6 +751,49 @@ def run_qa_loop(
     if errors:
         return {"schema": LOOP_SCHEMA, "ok": False, "status": "invalid_job", "errors": errors, "exit_code": 2}
 
+    od_preview = Path(out_dir)
+    resume_attempts: list[dict[str, Any]] = []
+    if resume:
+        existing = _read_json_object(od_preview / "manifest.json")
+        if existing is not None:
+            reuse = _passing_reuse_report(existing)
+            shipped = reuse.get("shipped_file") if reuse else None
+            if reuse and isinstance(shipped, str) and (od_preview / shipped).is_file():
+                ids = []
+                for record in reuse["attempts"]:
+                    if not isinstance(record, dict):
+                        continue
+                    attempt_n = int(record.get("attempt") or 0)
+                    ids.append(f"attempt-{attempt_n:02d}")
+                emit_targets(ids)
+                for record in reuse["attempts"]:
+                    if not isinstance(record, dict):
+                        continue
+                    attempt_n = int(record.get("attempt") or 0)
+                    emit_item(
+                        f"attempt-{attempt_n:02d}",
+                        "reused",
+                        stage="produce",
+                        attempt=attempt_n,
+                        seed=record.get("seed") if isinstance(record.get("seed"), int) else None,
+                        artifact=None,
+                        error=None,
+                    )
+                return reuse
+            finished_fail = _failed_resume_report(existing, od_preview / "qa_loop_report.json")
+            loop_meta = existing.get("qa_loop") if isinstance(existing.get("qa_loop"), dict) else {}
+            recorded_max = int(loop_meta.get("max_attempts") or max_attempts)
+            completed = _completed_checkpoint_attempts(existing)
+            if finished_fail and len(completed) >= recorded_max:
+                return finished_fail
+            resume_attempts = completed
+    if reroll and previous_output_exists(od_preview):
+        archive_previous_take(od_preview)
+    if reroll:
+        collected = _collect_seeds(job, od_preview)
+        nxt = (max(collected) if collected else 0) + 9973
+        job["seeds"] = [nxt]
+
     must_contain = list(must_contain or [])
     qa_cfg = job.get("qa") or {}
     for w in qa_cfg.get("must_contain", []) or []:
@@ -487,24 +804,52 @@ def run_qa_loop(
 
     od = Path(out_dir)
     od.mkdir(parents=True, exist_ok=True)
-    for stale in ("release.mp3", "release.wav", "best_effort.mp3", "best_effort.wav"):
-        (od / stale).unlink(missing_ok=True)
+    if not resume:
+        for stale in ("release.mp3", "release.wav", "best_effort.mp3", "best_effort.wav"):
+            (od / stale).unlink(missing_ok=True)
 
-    state: dict[str, Any] = {
-        "caption": str(job["caption"]),
-        "reference_audio": job.get("reference_audio"),
-        "low_register_reference": low_register_reference,
-        "forbid_large_dsp_pitch_shift": True,
-        "trim_silence": False,
-    }
-    attempts: list[dict[str, Any]] = []
-    passing: dict[str, Any] | None = None
-    pending_remediation: list[str] = []
+    if resume and resume_attempts:
+        state, pending_remediation = _restore_loop_state(
+            job, resume_attempts, low_register_reference=low_register_reference
+        )
+        attempts = list(resume_attempts)
+        passing = next((record for record in attempts if record.get("status") == "pass"), None)
+        start_attempt = int(attempts[-1].get("attempt") or 0) + 1
+    else:
+        state = {
+            "caption": str(job["caption"]),
+            "reference_audio": job.get("reference_audio"),
+            "low_register_reference": low_register_reference,
+            "forbid_large_dsp_pitch_shift": True,
+            "trim_silence": False,
+        }
+        attempts = []
+        passing = None
+        pending_remediation = []
+        start_attempt = 1
+    emit_targets([f"attempt-{n:02d}" for n in range(1, max_attempts + 1)])
+    if resume:
+        for record in attempts:
+            attempt_n = int(record.get("attempt") or 0)
+            status = "passed" if record.get("status") == "pass" else "failed"
+            emit_item(
+                f"attempt-{attempt_n:02d}",
+                "reused" if status == "passed" else status,
+                stage="produce",
+                attempt=attempt_n,
+                seed=record.get("seed") if isinstance(record.get("seed"), int) else None,
+                artifact=None,
+                error=", ".join(str(c) for c in (record.get("failure_codes") or [])) or None,
+            )
 
-    for attempt in range(1, max_attempts + 1):
+    for attempt in range(start_attempt, max_attempts + 1):
+        if passing is not None:
+            break
         adir = od / f"attempt_{attempt:02d}"
         adir.mkdir(parents=True, exist_ok=True)
         seed = _seed_for(job, attempt)
+        emit_item(f"attempt-{attempt:02d}", "running", stage="produce", attempt=attempt, seed=seed)
+        _progress(f"attempt {attempt} seed={seed} render")
         ajob = copy.deepcopy(job)
         ajob["caption"] = state["caption"]
         ajob["seeds"] = [seed]
@@ -553,9 +898,21 @@ def run_qa_loop(
             pending_remediation = [REROLL_SEED]
             record["next_remediation"] = pending_remediation
             attempts.append(record)
+            _emit_attempt_result(record, od)
+            checkpoint_completed_takes(
+                od,
+                job,
+                attempts,
+                max_attempts=max_attempts,
+                must_contain=must_contain,
+                max_above_380=max_above_380,
+                min_lyric_recall=min_lyric_recall,
+                require_natural_vocals=require_natural_vocals,
+            )
             continue
 
         master = adir / "master.wav"
+        _progress(f"attempt {attempt} QA")
         if state.get("trim_silence"):
             m, sr = read_wav(master)
             write_wav(master, trim_trailing_silence(m, sr), sr)
@@ -593,7 +950,7 @@ def run_qa_loop(
                 critic=critic,
             )
 
-        (adir / "loop_qa.json").write_text(json.dumps(ev, indent=2, default=str) + "\n", encoding="utf-8")
+        atomic_write_json(adir / "loop_qa.json", ev)
         record.update(
             {
                 "status": ev["status"],
@@ -607,6 +964,17 @@ def run_qa_loop(
         if ev["status"] == "pass":
             record["next_remediation"] = []
             attempts.append(record)
+            _emit_attempt_result(record, od)
+            checkpoint_completed_takes(
+                od,
+                job,
+                attempts,
+                max_attempts=max_attempts,
+                must_contain=must_contain,
+                max_above_380=max_above_380,
+                min_lyric_recall=min_lyric_recall,
+                require_natural_vocals=require_natural_vocals,
+            )
             passing = record
             break
 
@@ -615,6 +983,17 @@ def run_qa_loop(
         record["primary_failure"] = top
         record["next_remediation"] = actions
         attempts.append(record)
+        _emit_attempt_result(record, od)
+        checkpoint_completed_takes(
+            od,
+            job,
+            attempts,
+            max_attempts=max_attempts,
+            must_contain=must_contain,
+            max_above_380=max_above_380,
+            min_lyric_recall=min_lyric_recall,
+            require_natural_vocals=require_natural_vocals,
+        )
         pending_remediation = actions
 
         if STRENGTHEN_LOW_REGISTER_CAPTION in actions:
@@ -700,29 +1079,8 @@ def run_qa_loop(
         "require_natural_vocals": require_natural_vocals,
         "shipped_file": shipped,
     }
-    manifest["attempts"] = [
-        {
-            k: a.get(k)
-            for k in (
-                "attempt",
-                "seed",
-                "caption",
-                "reference_audio",
-                "remediation_applied",
-                "post_process",
-                "status",
-                "failure_codes",
-                "primary_failure",
-                "next_remediation",
-                "score",
-                "checks",
-                "master",
-            )
-            if k in a
-        }
-        for a in attempts
-    ]
+    manifest["attempts"] = _attempt_records(attempts)
     write_manifest(manifest, od / "manifest.json")
     report["manifest_file"] = "manifest.json"
-    (od / "qa_loop_report.json").write_text(json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8")
+    atomic_write_json(od / "qa_loop_report.json", report)
     return report

@@ -65,7 +65,7 @@ That document has two jobs. It keeps small local models (about 9B) locked onto t
 - [skills/melos/SKILL.md](skills/melos/SKILL.md): small-model-friendly Hermes studio playbook
 - [hermes_plugin/README.md](hermes_plugin/README.md): self-contained native Hermes Agent plugin & Desktop UI
 
-For a complete offline walkthrough, see the [operator runbook](docs/RUNBOOK.md).
+For a complete offline walkthrough, see the [operator runbook](docs/RUNBOOK.md). To watch a job as a live health monitor, see the [terminal UI guide](docs/TUI-GUIDE.md).
 
 ## Quick start
 
@@ -87,7 +87,8 @@ Every verb supports `--json` for deterministic automation by local LLM agents:
 - `melos bootstrap`: idempotent local setup (`--cuda`, `--rocm`, `--xpu`, `--cpu`, `--from-media`) with pinned ACE-Step 1.5 commits and fail-closed SHA-256 verification.
 - `melos doctor`: read-only preflight (Python, `ffmpeg`/`ffprobe`, audio packages, pin verification, Ollama VRAM handoff reachability, offline flags).
 - `melos validate <job.json>`: validates `melos-job/1` schemas, positive-only captions, and LIC-2 model policy (zero Meta/Facebook or Google models).
-- `melos produce <job.json>` (alias `melos qa-loop`): closed-loop render, QA, reject, remediate, and retry until QA passes; refuses to ship a failing take.
+- `melos produce <job.json>` (alias `melos qa-loop`): closed-loop render, QA, reject, remediate, and retry until QA passes; refuses to ship a failing take. `--resume` reuses a passing take or archives a previous take and retries; `--reroll` archives the previous take and renders with a new seed.
+- `melos tui [job.json]`: optional Textual health monitor. `--snapshot` prints `ui-state/1` JSON. See [docs/TUI-GUIDE.md](docs/TUI-GUIDE.md).
 - `melos pitch-shift <audio>`: guarded DSP pitch shift that refuses shifts beyond +/-2 semitones.
 - `melos run <job.json>`: executes ACE-Step 1.5 part renders with automatic Ollama `keep_alive: 0` VRAM handoff, `-1.0 dBTP` linear mastering, Tier 1 QA, and provenance manifests.
 - `melos analyze <audio>`: pre-calculates and caches `analysis.json` (BS-RoFormer/Mel-RoFormer/MDX stems via `audio-separator`, `faster-whisper` word sidecars, beat grid, silent-gap map, per-section F0/formant/grit baselines) with SHA-256 cache reuse.
@@ -117,9 +118,17 @@ Failure codes: `VOCAL_FORMANT_MISMATCH`, `PIERCING_HIGH_OCTAVE`, `MISSING_REQUIR
 
 **DSP pitch-shift guardrail.** `melos pitch-shift` refuses shifts larger than +/-2.0 semitones (exit 2, `DSP_PITCH_SHIFT_BLOCKED`) unless `--allow-unsafe-pitch-shift` is passed, because large DSP shifts keep the original formants and cause elf vocals. The limit is configurable with `qa.max_dsp_pitch_shift_semitones`. Fix register problems with a native re-render or cover anchored to a low-register reference instead.
 
-## Terminal UI (specified)
+## Terminal UI
 
-The planned `melos tui job.json` dashboard shows validation, production attempts, progress, ETA, logs, and audio artifact paths in a terminal over SSH or tmux. It launches the existing CLI commands, so agents can continue to use those commands directly. See the [terminal UI specification](docs/tui-spec.md) for the shared state and event contract and the optional `tui` extra.
+Install the optional extra, then open the health monitor:
+
+```bash
+python -m pip install -e ".[tui]"
+melos tui job.json --device auto
+melos tui job.json --snapshot
+```
+
+`melos tui` shows passed/failed/retrying/active/pending counts, QA failure details, live inner-step progress, and a warning when consecutive takes fail with the same code. `q` detaches and leaves the render running; `x` stops it after confirmation. Reopening the TUI reattaches to a live `.tui-job.json` worker. First-time operators should start with the [terminal UI guide](docs/TUI-GUIDE.md). The shared state and event contract is in the [terminal UI specification](docs/tui-spec.md).
 
 ## Native Hermes Agent plugin
 

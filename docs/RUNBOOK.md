@@ -87,7 +87,7 @@ Fix every reported error before continuing.
 
 ## Step 2 — Produce with the closed QA loop
 
-Choose a **new output directory for every run**. The current `melos produce` removes existing `release.*` and `best_effort.*` files from the output directory when it starts and reuses the same `attempt_NN/` directories.
+A fresh `melos produce` without `--resume` or `--reroll` removes existing `release.*` and `best_effort.*` files from the output directory when it starts and reuses the same `attempt_NN/` directories. Prefer a new output directory for an independent run, or use `--resume` / `--reroll` when you need to keep earlier takes under `history/take_NN/`.
 
 ```fish
 melos produce job.json --out-dir ./runs/v1-a --max-attempts 3 --json
@@ -177,14 +177,20 @@ For a single mispronounced word in an otherwise good take, use `melos fix-word`;
 
 Press **Ctrl+C** and wait for the prompt. Check `ollama ps` and GPU usage. The current version writes the top-level manifest and loop report at the end, so an interrupted directory may contain only partial attempts. Keep any useful files, then start again in a new output directory. Delete the interrupted directory only if nothing in it is needed.
 
-## Upcoming resume, re-roll, and terminal UI
+## Resume, re-roll, and the terminal UI
 
-These features are specified in [tui-spec.md](tui-spec.md) and are not part of the current CLI until the corresponding changes land:
+Take-preserving flags and the health monitor are available in this version. Read the [terminal UI guide](TUI-GUIDE.md) for the human walkthrough, keybindings, and detach/reattach steps.
 
-- [Melos #11](https://github.com/BuboTheWise/Melos/issues/11): take-preserving `--resume` and `--reroll` for `melos produce`. Resume reuses a passing take or archives previous output under `history/take_NN/`; re-roll archives previous output and uses a new seed.
-- [Melos #8](https://github.com/BuboTheWise/Melos/issues/8)–[#15](https://github.com/BuboTheWise/Melos/issues/15): shared UI state, NDJSON progress events, and the optional Textual terminal UI.
+```fish
+python -m pip install -e '.[tui]'
+melos produce job.json --out-dir ./runs/v1-a --resume --json
+melos produce job.json --out-dir ./runs/v1-a --reroll --json
+melos tui job.json --out-dir ./runs/v1-a --device auto
+```
 
-Check `melos produce --help` to see whether the installed version supports these flags.
+`--resume` reuses a passing shipped take, or continues remaining takes after an interruption without overwriting finished ones. Each completed take is checkpointed into `manifest.json` atomically, so a power cut loses at most the in-flight take. `--reroll` archives the previous take and renders with a new seed. Neither flag rewrites `job.json`. `q` in the TUI detaches and leaves a running job alive; `x` stops it after confirmation. After a host reboot, a stale PID in `.tui-job.json` is marked idle; press `s` to resume.
+
+The shared contract is documented in [tui-spec.md](tui-spec.md).
 
 ## Offline tests
 
