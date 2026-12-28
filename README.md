@@ -65,6 +65,8 @@ That document has two jobs. It keeps small local models (about 9B) locked onto t
 - [skills/melos/SKILL.md](skills/melos/SKILL.md): small-model-friendly Hermes studio playbook
 - [hermes_plugin/README.md](hermes_plugin/README.md): self-contained native Hermes Agent plugin & Desktop UI
 
+For a complete offline walkthrough, see the [operator runbook](docs/RUNBOOK.md).
+
 ## Quick start
 
 ```bash
