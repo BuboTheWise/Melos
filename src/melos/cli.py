@@ -855,6 +855,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_tui.add_argument("--snapshot", action="store_true", help="Print ui-state/1 JSON and exit")
     p_tui.set_defaults(func=_cmd_tui)
 
+    p_next = sub.add_parser("next", help="Print the guided next action.")
+    p_next.add_argument("input", nargs="?", default="job.json")
+    p_next.add_argument("--out-dir")
+    p_next.add_argument("--json", action="store_true")
+    p_next.set_defaults(func=_cmd_next)
+
     p_where = sub.add_parser("where", help="Print discovered Melos, skill, model, and project paths.")
     p_where.add_argument("--json", action="store_true")
     p_where.add_argument("--no-write-config", action="store_true", help="Do not create or update the shared paths config")
@@ -926,6 +932,19 @@ def _validate_progress_path(args: argparse.Namespace, path: Path) -> str | None:
         except OSError:
             continue
     return None
+
+
+def _cmd_next(args: argparse.Namespace) -> int:
+    from melos.mitos_guide import melos_next_payload
+
+    input_path = Path(args.input).expanduser().resolve()
+    out_dir = Path(args.out_dir).expanduser().resolve() if args.out_dir else (input_path.parent / f"{input_path.stem}_produce")
+    payload = melos_next_payload({"input": str(input_path), "out_dir": str(out_dir)})
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(payload["action"]["what"])
+    return 0 if payload.get("ok") else 1
 
 
 def _cmd_tui(args: argparse.Namespace) -> int:
