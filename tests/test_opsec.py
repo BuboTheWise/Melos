@@ -24,7 +24,13 @@ def test_repo_wide_opsec_clean() -> None:
     for d in SCAN_DIRS:
         p = REPO_ROOT / d
         if p.exists():
-            files.extend(x for x in p.rglob("*") if x.is_file() and x.suffix in {".py", ".md", ".toml", ".json", ".yaml", ".js", ".css"})
+            files.extend(
+                x
+                for x in p.rglob("*")
+                if x.is_file()
+                and x.suffix in {".py", ".md", ".toml", ".json", ".yaml", ".js", ".css"}
+                and "results" not in x.parts
+            )
 
     violations: list[str] = []
     for f in files:

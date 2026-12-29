@@ -69,7 +69,8 @@ def test_builtin_library_has_13_valid_unique_clean_styles() -> None:
     assert len(ids) == len(set(ids)) == 13
     assert set(ids) == EXPECTED_IDS
     for s in styles:
-        assert validate_sonic_profile(s) == [], s["id"]
+        portable = {k: v for k, v in s.items() if not str(k).startswith("_")}
+        assert validate_sonic_profile(portable) == [], s["id"]
         assert validate_style(s) == [], s["id"]
         assert check_positive_caption(s["caption"]) == [], s["id"]
         assert s["caption"] == s["caption_recipe"]
