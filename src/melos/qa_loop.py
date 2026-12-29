@@ -33,6 +33,7 @@ from melos.analyze import separate_stems, transcribe_words
 from melos.audio_io import export_clean_audio, read_wav, to_mono, write_wav
 from melos.critic import run_audio_critic
 from melos.engine import EngineBackend
+from melos.mock_engine import MockToneBackend, make_mock_analyzer, mock_engine_enabled
 from melos.provenance import atomic_write_json, build_manifest, write_manifest
 from melos.qa import check_lyrics_alignment, estimate_f0_autocorr, evaluate_audio
 from melos.qa_detail import findings_from_report
@@ -763,6 +764,16 @@ def run_qa_loop(
     errors = validate_job(job)
     if errors:
         return {"schema": LOOP_SCHEMA, "ok": False, "status": "invalid_job", "errors": errors, "exit_code": 2}
+
+    if mock_engine_enabled():
+        if backend is None:
+            backend = MockToneBackend()
+        if analyzer is None:
+            analyzer = make_mock_analyzer(job)
+        separate = False
+        # Mock tones are not sung voices; skip the naturalness gate so the
+        # agent-loop battery can grade duration, files, and provenance.
+        require_natural_vocals = False
 
     od_preview = Path(out_dir)
     resume_attempts: list[dict[str, Any]] = []

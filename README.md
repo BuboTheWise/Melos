@@ -102,6 +102,7 @@ Every verb supports `--json` for deterministic automation by local LLM agents:
 - `melos style-sweep --lyrics <lyrics.txt>`: builds one `melos-job/1` per selected style and seed (`--profiles`, `--styles-dir`, `--vocal-profile`, `--seeds`, `--mode text2music|cover`, `--src-audio`); `--dry-run --json` returns the task list and Mode C routing plan, and a live run writes ranked `style-sweep-comparison.json` / `style-sweep-comparison.md`.
 - `melos profile export` / `import`: portable **Shareable Sonic Profiles** (`melos-sonic-profile/1` JSON and verified `.melos-profile.zip` bundles with optional CC0/self-owned `<=30s` reference slice, SHA-256 manifest, and strict OPSEC scanning).
 - `melos intent init` / `validate`: structured **Lyric Intent & Liner Notes** (`lyrics/intent.md`) kept alongside every track's lyrics.
+- `melos agent-test`: agent-in-the-loop battery that drives Hermes (or a CI stub) with the Melos skill and grades clips against expected samples. `--json` reports song path and SHA-256. See [docs/AGENT-TESTS.md](docs/AGENT-TESTS.md).
 
 ## Closed-loop QA (`melos produce`)
 

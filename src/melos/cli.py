@@ -476,6 +476,28 @@ def _cmd_produce(args: argparse.Namespace) -> int:
     return int(report.get("exit_code", 0 if report.get("ok") else 3))
 
 
+def _cmd_agent_test(args: argparse.Namespace) -> int:
+    from melos.agent_test import default_model, format_human_report, run_battery
+
+    try:
+        report = run_battery(
+            backend=args.backend,
+            agent=args.agent,
+            model=args.model or default_model(),
+            scenario_ids=args.scenario or None,
+            keep_workspace=args.keep_workspace,
+        )
+    except ValueError as exc:
+        _emit({"ok": False, "error": str(exc), "exit_code": 2}, args.json)
+        return 2
+    if args.json:
+        payload = {k: v for k, v in report.items() if k != "_steps"}
+        print(json.dumps(payload, indent=2))
+    else:
+        sys.stdout.write(format_human_report(report))
+    return int(report.get("exit_code", 1))
+
+
 def _cmd_pitch_shift(args: argparse.Namespace) -> int:
     from melos.pitch_guard import PitchShiftGuardrailError, dsp_pitch_shift
 
@@ -764,6 +786,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_tui.add_argument("--max-attempts", type=int, default=3, help="Positive integer forwarded to melos produce")
     p_tui.add_argument("--snapshot", action="store_true", help="Print ui-state/1 JSON and exit")
     p_tui.set_defaults(func=_cmd_tui)
+
+    p_at = sub.add_parser(
+        "agent-test",
+        help="Run the agent-in-the-loop battery graded against expected samples.",
+    )
+    p_at.add_argument("--backend", choices=["mock", "real"], default="mock", help="mock: tone generator, no GPU; real: ACE-Step")
+    p_at.add_argument("--agent", choices=["auto", "hermes", "stub"], default="auto")
+    p_at.add_argument("--model", default=None, help="Hermes model override (default: MELOS_AGENT_MODEL or qwen2.5:9b)")
+    p_at.add_argument("--scenario", action="append", default=[], help="Scenario id (repeatable)")
+    p_at.add_argument("--keep-workspace", action="store_true")
+    p_at.add_argument("--json", action="store_true")
+    p_at.set_defaults(func=_cmd_agent_test)
 
     p_ps = sub.add_parser("pitch-shift", help="Guarded DSP pitch shift (refuses shifts beyond +/-2 semitones).")
     p_ps.add_argument("audio", help="Input WAV")

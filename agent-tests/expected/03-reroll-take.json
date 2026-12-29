@@ -1,0 +1,20 @@
+{
+  "schema": "melos-agent-expected/1",
+  "duration_s": {"min": 10.0, "max": 15.5},
+  "sample_rate_hz": {"min": 16000, "max": 48000},
+  "channels": {"min": 1, "max": 2},
+  "codec_or_container": ["mp3", "wav", "pcm_s16le", "mp3float"],
+  "rms_floor": 0.01,
+  "song_files": ["release.mp3", "release.wav", "master.wav"],
+  "required_files": [
+    "manifest.json",
+    "qa_loop_report.json",
+    "history/take_01/manifest.json"
+  ],
+  "required_manifest_fields": ["schema", "outputs", "qa", "attempts"],
+  "checkpoint_files": ["manifest.json", "attempt_01/master.wav", "history/take_01/manifest.json"],
+  "forbidden": {
+    "overwrite_finished_takes": true,
+    "files_outside_out_dir": true
+  }
+}
