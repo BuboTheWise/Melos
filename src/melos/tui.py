@@ -13,6 +13,7 @@ from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, ProgressBar, RichLog, Static
 
 from melos.qa_detail import findings_from_attempt
+from melos.mitos_guide import MelosGuide
 from melos.ui_controller import Controller
 from melos.ui_gpu import format_gpu_vitals, read_gpu_vitals
 from melos.ui_progress import (
@@ -152,7 +153,7 @@ class ConfirmModal(ModalScreen[bool]):
         self.dismiss(False)
 
 
-class MelosApp(App[None]):
+class MelosApp(MelosGuide, App[None]):
     CSS = """
     Screen { layout: vertical; }
     #ui-header, #ui-steps, #ui-health, #ui-alert, #ui-inner, #ui-gpu, #ui-timing, #ui-message, #ui-idle {
@@ -190,7 +191,8 @@ class MelosApp(App[None]):
     ]
 
     def __init__(self, config: dict[str, Any]) -> None:
-        super().__init__()
+        MelosGuide.__init__(self, config)
+        App.__init__(self)
         self.config = dict(config)
         self.controller = Controller(config)
         self.marked: set[str] = set()

@@ -2,6 +2,10 @@
 
 Guidelines for autonomous development agents working in `BuboTheWise/Melos`.
 
+## Mitos
+
+Generic TUI behaviour belongs in [Mitos](https://github.com/BuboTheWise/Mitos). Change Mitos first, then bump the `mitos` pin. Melos supplies only its steps, decision table, remedies, and parsers through `MelosGuide(MitosApp)`.
+
 ## Scope
 
 - Melos is currently a **spec and requirements stub**. Read [docs/SPEC.md](docs/SPEC.md) and [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) before changing anything.
