@@ -132,7 +132,7 @@ A failed render may leave no `master.wav`, `qa.json`, or `loop_qa.json`; read th
 Read the reports in this order:
 
 1. `qa_loop_report.json`: `status`, `exit_code`, `shipped_file`, `best_attempt`, `best_attempt_failure_codes`, and `next_actions[]`.
-2. `manifest.json`: `qa.status` and each entry in `attempts[]`, including `seed`, `caption`, `failure_codes`, and `remediation_applied`.
+2. `manifest.json`: `qa.status` and each entry in `attempts[]`, including `seed`, `caption`, `failure_codes`, `qa_findings`, and `remediation_applied`.
 3. `attempt_NN/loop_qa.json` and `attempt_NN/qa.json`: detailed checks and `hints[]`.
 
 | Exit code | Meaning | Action |
