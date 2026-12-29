@@ -43,7 +43,7 @@ Idle — press s to start/resume this step, 1-N to switch steps, ? for help
 
 1. Validate the job on Step 1 (`1`, then `s`) or with `melos validate job.json --json`.
 2. Produce on Step 2 (`2`, then `s`). Melos renders a take, runs QA, and retries until a take passes or `--max-attempts` is used up.
-3. If a take fails, read the failure code in the table and inspector. Fix lyrics, caption, or references in the song project if the banner says the same code keeps repeating.
+3. If a take fails, read the failure code and the metric-versus-threshold lines in the table and inspector. Fix lyrics, caption, or references in the song project if the banner says the same code keeps repeating.
 4. If you want another take without losing the previous one, mark nothing special and press `r`. Melos archives the current take under `history/take_NN/` and renders with a new seed. `job.json` is not rewritten.
 5. If a previous run was interrupted, press `s` on Step 2. Resume reuses a passing shipped take, or continues the remaining takes without overwriting finished ones.
 6. When a take ships, switch to Step 3 and press `s` to verify hashes.
@@ -56,7 +56,7 @@ Idle — press s to start/resume this step, 1-N to switch steps, ? for help
 | `s` | Start or resume the active step. |
 | `r` | Re-roll this track. Previous takes are archived first. |
 | `1` `2` `3` | Switch Validate / Produce / Verify. |
-| Up / Down | Move through takes. |
+| Up / Down | Move through takes. Mouse-wheel scrolling also stays put while a job refreshes. |
 | Space | Mark or unmark the highlighted take. |
 | Enter or `i` | Open the QA inspector modal. Escape closes it. |
 | `l` | Show or hide the raw log pane. |
@@ -93,6 +93,8 @@ Passed 1  Failed 1  Retrying 1  Active 1  Pending 1  Skipped 0  50%  Elapsed 1:1
 
 The live line under the banner shows inner-step progress parsed from the job log, such as `attempt 2 · QA` or denoise `12/50` when the engine prints it.
 
+You can keep a later take selected, or scroll the table with the mouse wheel, while a job is running. The dashboard updates statuses in place and does not jump the list back to the top.
+
 GPU vitals appear when `nvidia-smi` or `rocm-smi` is installed. Missing tools simply show `GPU: not available`.
 
 ## Anomaly banner
@@ -110,11 +112,24 @@ Common codes: `VOCAL_FORMANT_MISMATCH`, `PIERCING_HIGH_OCTAVE`, `MISSING_REQUIRE
 
 ## QA inspector
 
-The right-hand pane follows the highlighted take: status, attempt, failure codes, lyric coverage, register, and formant metrics when `loop_qa.json` exists, plus artifact and manifest paths.
+The right-hand pane follows the highlighted take: status, attempt, failure codes, and the measured QA values next to the threshold that was applied. Artifact and manifest paths are listed under those lines.
 
-Press Enter or `i` for the modal. It lists the take id, status, error, artifact path, manifest path, release path, QA report path, and archived take manifests. Missing paths show `not available`. Escape closes the modal.
+When a take fails QA, each finding is written in plain words, for example:
 
-The table columns are ID, Section, Status, Duration, Attempt / Seed, and QA. Marked rows are prefixed with `*`.
+```text
+lyric recall 0.52 (fail below 0.70)
+register share above 380 Hz 0.18 (fail above 0.10)
+loudness -18.4 LUFS (fail outside -16.0 +/- 1.5)
+formant mismatch share 0.35 (fail above 0.20)
+```
+
+Those lines are stored on each attempt in `manifest.json` as `qa_findings`, and also in `attempt_NN/loop_qa.json`. Older manifests that only have `failure_codes` or `checks` still open; the inspector rebuilds the same wording from the recorded metrics when it can, and otherwise shows the failure codes.
+
+Press Enter or `i` for the modal. It lists the take id, status, error, the same QA metric lines, artifact path, manifest path, release path, QA report path, and archived take manifests. Missing paths show `not available`. Escape closes the modal.
+
+The table columns are ID, Section, Status, Duration, Attempt / Seed, and QA. The QA cell shows the metric-versus-threshold findings when they exist. Marked rows are prefixed with `*`.
+
+Periodic refreshes update take rows in place. Selecting a take past the first page, or scrolling with the keyboard or mouse wheel, keeps the same scroll offset while a job is running.
 
 ## Marking and re-rolling takes safely
 

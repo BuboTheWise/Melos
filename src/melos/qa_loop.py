@@ -35,6 +35,7 @@ from melos.critic import run_audio_critic
 from melos.engine import EngineBackend
 from melos.provenance import atomic_write_json, build_manifest, write_manifest
 from melos.qa import check_lyrics_alignment, estimate_f0_autocorr, evaluate_audio
+from melos.qa_detail import findings_from_report
 from melos.runner import run_job
 from melos.schema import check_positive_caption, validate_job
 from melos.ui_state import current_writer, emit_item, emit_targets
@@ -273,6 +274,7 @@ def evaluate_candidate(
         "status": nat.get("status"),
         "mismatch_share": nat.get("mismatch_share"),
         "flagged_windows": nat.get("flagged_windows"),
+        "max_mismatch_share": nat.get("max_mismatch_share"),
     }
 
     if not instrumental:
@@ -324,6 +326,15 @@ def evaluate_candidate(
     cs["status"] = "fail" if cs_fail else "pass"
     cs["true_peak_dbtp"] = loud.get("true_peak_dbtp")
     checks["clipping_or_seam"] = cs
+    checks["loudness"] = {
+        "status": loud.get("status"),
+        "integrated_lufs": loud.get("integrated_lufs"),
+        "target_lufs": loud.get("target_lufs"),
+        "tolerance_lufs": loud.get("tolerance_lufs"),
+        "true_peak_dbtp": loud.get("true_peak_dbtp"),
+        "max_true_peak_dbtp": loud.get("max_true_peak_dbtp"),
+        "detail": loud.get("detail"),
+    }
     if cs_fail:
         codes.append(CLIPPING_OR_SEAM)
 
@@ -366,6 +377,7 @@ def evaluate_candidate(
         "analysis_notes": analysis.get("notes", []),
         "vocal_stem_used": vocal_stem is not None,
     }
+    result["qa_findings"] = findings_from_report(result)
     if critic:
         try:
             result["critic"] = run_audio_critic(tier1, candidate_path=str(master_wav))
@@ -559,6 +571,7 @@ _ATTEMPT_KEYS = (
     "next_remediation",
     "score",
     "checks",
+    "qa_findings",
     "master",
     "errors",
     "analysis_notes",
@@ -893,6 +906,12 @@ def run_qa_loop(
                     "failure_codes": [RENDER_FAILED],
                     "errors": render.get("errors", []),
                     "score": -100.0,
+                    "qa_findings": findings_from_report(
+                        {
+                            "failure_codes": [RENDER_FAILED],
+                            "errors": render.get("errors", []),
+                        }
+                    ),
                 }
             )
             pending_remediation = [REROLL_SEED]
@@ -957,6 +976,7 @@ def run_qa_loop(
                 "failure_codes": ev["failure_codes"],
                 "score": score_candidate(ev),
                 "checks": ev["checks"],
+                "qa_findings": ev.get("qa_findings") or findings_from_report(ev),
                 "master": f"attempt_{attempt:02d}/master.wav",
                 "analysis_notes": ev.get("analysis_notes", []),
             }

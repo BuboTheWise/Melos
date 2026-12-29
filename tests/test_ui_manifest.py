@@ -79,6 +79,7 @@ def test_passed_and_failed_attempts(tmp_path: Path) -> None:
     by_id = {item["id"]: item for item in state["items"]}
     assert by_id["attempt-01"]["status"] == "failed"
     assert "PIERCING_HIGH_OCTAVE" in (by_id["attempt-01"]["error"] or "")
+    assert by_id["attempt-01"]["qa_findings"] == ["PIERCING_HIGH_OCTAVE"]
     assert by_id["attempt-02"]["status"] == "passed"
     assert state["steps"][1]["status"] == "passed"
     assert state["artifacts"]["final"]

@@ -175,6 +175,11 @@ def test_loop_retries_and_succeeds_on_attempt_2(tmp_path: Path) -> None:
     assert [a["attempt"] for a in manifest["attempts"]] == [1, 2]
     assert manifest["attempts"][0]["status"] == "fail"
     assert manifest["attempts"][1]["status"] == "pass"
+    findings = manifest["attempts"][0].get("qa_findings") or []
+    assert findings
+    assert any("fail above" in line or "fail below" in line for line in findings)
+    loop_qa = json.loads((tmp_path / "attempt_01" / "loop_qa.json").read_text())
+    assert loop_qa.get("qa_findings") == findings
 
 
 def test_loop_missing_anchor_retries(tmp_path: Path) -> None:

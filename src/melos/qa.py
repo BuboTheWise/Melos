@@ -491,6 +491,7 @@ def check_backing_grit(
         **cand,
         "north_grit_2k_6k_share": ref["grit_2k_6k_share"],
         "rel_change": round(rel_change, 4),
+        "max_rel_drop": max_rel_drop,
         "detail": f"backing 2-6 kHz grit {rel_change:+.1%} vs north star",
     }
 
@@ -512,6 +513,7 @@ def check_loudness_clipping(
         "status": "pass" if ok else "fail",
         "integrated_lufs": round(lufs, 2),
         "target_lufs": target_lufs,
+        "tolerance_lufs": tolerance_lufs,
         "true_peak_dbtp": round(tp, 2),
         "max_true_peak_dbtp": max_true_peak_dbtp,
         "detail": f"{lufs:.2f} LUFS (target {target_lufs:.1f} +/- {tolerance_lufs:.1f}), TP {tp:.2f} dBTP",

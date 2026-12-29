@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from melos.qa_detail import findings_from_attempt
 from melos.schema import JOB_SCHEMA, validate_job
 from melos.ui_state import make_item, make_state, validate_state
 
@@ -178,6 +179,9 @@ def load_state(
             if master is not None and master.is_file():
                 item["artifact"] = _abs(master)
             item["error"] = _failure_error(record.get("failure_codes"))
+            findings = findings_from_attempt(record, out_dir=renders, attempt=attempt_n)
+            if findings:
+                item["qa_findings"] = findings
             items.append(item)
     elif manifest is None and _attempt_dirs(renders):
         for attempt_n, adir in _attempt_dirs(renders):
@@ -195,6 +199,9 @@ def load_state(
             master = adir / "master.wav"
             if master.is_file():
                 item["artifact"] = _abs(master)
+            findings = findings_from_attempt({"attempt": attempt_n}, out_dir=renders, attempt=attempt_n)
+            if findings:
+                item["qa_findings"] = findings
             items.append(item)
     else:
         items.append(

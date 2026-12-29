@@ -12,6 +12,7 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, ProgressBar, RichLog, Static
 
+from melos.qa_detail import findings_from_attempt
 from melos.ui_controller import Controller
 from melos.ui_gpu import format_gpu_vitals, read_gpu_vitals
 from melos.ui_progress import (
@@ -31,7 +32,7 @@ s          Start or resume the active step
 r          Re-roll this track (archives the previous take first)
 1 / 2 / 3  Switch Validate / Produce / Verify
 Space      Mark or unmark the highlighted take
-Enter / i  Open the QA inspector modal
+Enter / i  Open the QA inspector modal (metric values and applied thresholds)
 l          Show or hide the raw log
 c / n / b  Toggle critic, stem separation, best-effort
 x          Stop the running job (asks y/n)
@@ -59,7 +60,25 @@ def _home_prefix(path: str | None) -> str:
     return path
 
 
+def _qa_findings(item: dict[str, Any], out_dir: str | None) -> list[str]:
+    persisted = item.get("qa_findings")
+    if isinstance(persisted, list) and persisted:
+        return [str(line) for line in persisted if line]
+    attempt = item.get("attempt")
+    record = {
+        "attempt": attempt,
+        "failure_codes": [part.strip() for part in str(item.get("error") or "").split(",") if part.strip()],
+        "qa_findings": persisted if isinstance(persisted, list) else None,
+        "checks": item.get("checks") if isinstance(item.get("checks"), dict) else None,
+        "errors": item.get("errors") if isinstance(item.get("errors"), list) else None,
+    }
+    return findings_from_attempt(record, out_dir=out_dir, attempt=attempt if isinstance(attempt, int) else None)
+
+
 def _metric_summary(item: dict[str, Any], out_dir: str | None) -> str:
+    findings = _qa_findings(item, out_dir)
+    if findings:
+        return " | ".join(findings)
     bits: list[str] = []
     if item.get("error"):
         bits.append(str(item["error"]))
@@ -147,7 +166,7 @@ class MelosApp(App[None]):
     #ui-items { width: 3fr; }
     #ui-side { width: 2fr; }
     #ui-log { height: 1fr; }
-    #ui-inspect-pane { height: 8; }
+    #ui-inspect-pane { height: 12; }
     """
     BINDINGS = [
         Binding("q", "quit_detach", "Detach", priority=True),
@@ -180,6 +199,7 @@ class MelosApp(App[None]):
         self.inner: dict[str, Any] | None = None
         self._last_log_len = 0
         self._prev_handlers: dict[int, Any] = {}
+        self._column_keys: list[Any] = []
 
     def compose(self) -> ComposeResult:
         yield Static("", id="ui-header")
@@ -201,7 +221,7 @@ class MelosApp(App[None]):
 
     def on_mount(self) -> None:
         table = self.query_one("#ui-items", DataTable)
-        table.add_columns("ID", "Section", "Status", "Duration", "Attempt / Seed", "QA")
+        self._column_keys = list(table.add_columns("ID", "Section", "Status", "Duration", "Attempt / Seed", "QA"))
         self._install_signals()
         self.refresh_view()
         self.set_interval(0.25, self._tick)
@@ -320,30 +340,8 @@ class MelosApp(App[None]):
         idle.update("" if self.controller.running else IDLE_HINT)
 
         table = self.query_one("#ui-items", DataTable)
-        selected = self.highlight_id
-        table.clear()
         out_dir = (state.get("project") or {}).get("out_dir")
-        for item in state.get("items") or []:
-            item_id = str(item["id"])
-            shown = f"*{item_id}" if item_id in self.marked else item_id
-            duration = "-" if item.get("duration_s") is None else f"{item['duration_s']}s"
-            attempt = "-" if item.get("attempt") is None else str(item.get("attempt"))
-            seed = "-" if item.get("seed") is None else str(item.get("seed"))
-            qa = _metric_summary(item, out_dir) or _plain(item.get("error") or "")
-            table.add_row(
-                shown,
-                _plain(item.get("section")),
-                _plain(item.get("status")),
-                duration,
-                f"{attempt} / {seed}",
-                qa,
-                key=item_id,
-            )
-        if selected:
-            try:
-                table.move_cursor(row=table.get_row_index(selected))
-            except Exception:  # noqa: BLE001
-                pass
+        self._sync_items_table(table, list(state.get("items") or []), out_dir)
         total = counts["total"] or 1
         done = counts["passed"] + counts["failed"] + counts["skipped"]
         self.query_one("#ui-progress", ProgressBar).update(progress=int(done / total * 100))
@@ -351,6 +349,77 @@ class MelosApp(App[None]):
         total_run = run.get("total") or counts["total"]
         self.query_one("#ui-timing", Static).update(f"{completed}/{total_run} | Elapsed {elapsed} | ETA {eta}")
         self._update_inspector()
+
+    def _item_cells(self, item: dict[str, Any], out_dir: str | None) -> tuple[str, str, str, str, str, str]:
+        item_id = str(item["id"])
+        shown = f"*{item_id}" if item_id in self.marked else item_id
+        duration = "-" if item.get("duration_s") is None else f"{item['duration_s']}s"
+        attempt = "-" if item.get("attempt") is None else str(item.get("attempt"))
+        seed = "-" if item.get("seed") is None else str(item.get("seed"))
+        qa = _metric_summary(item, out_dir) or _plain(item.get("error") or "")
+        return (
+            shown,
+            _plain(item.get("section")),
+            _plain(item.get("status")),
+            duration,
+            f"{attempt} / {seed}",
+            qa,
+        )
+
+    def _table_row_ids(self, table: DataTable) -> list[str]:
+        ids: list[str] = []
+        for row in table.ordered_rows:
+            key = row.key.value if row.key is not None else None
+            ids.append("" if key is None else str(key))
+        return ids
+
+    def _sync_items_table(self, table: DataTable, items: list[dict[str, Any]], out_dir: str | None) -> None:
+        """Update the take table without resetting keyboard or mouse-wheel scroll."""
+        scroll_x = table.scroll_x
+        scroll_y = table.scroll_y
+        cursor_row = table.cursor_row
+        selected = self.highlight_id
+        wanted_ids = [str(item["id"]) for item in items]
+        existing_ids = self._table_row_ids(table)
+        cells_by_id = {str(item["id"]): self._item_cells(item, out_dir) for item in items}
+
+        if existing_ids != wanted_ids:
+            if existing_ids and wanted_ids[: len(existing_ids)] == existing_ids:
+                for item_id in wanted_ids[len(existing_ids) :]:
+                    table.add_row(*cells_by_id[item_id], key=item_id)
+            else:
+                table.clear()
+                for item_id in wanted_ids:
+                    table.add_row(*cells_by_id[item_id], key=item_id)
+                existing_ids = []
+
+        for item_id in wanted_ids:
+            cells = cells_by_id[item_id]
+            if item_id not in existing_ids and existing_ids == wanted_ids:
+                continue
+            try:
+                current = tuple(str(value) for value in table.get_row(item_id))
+            except Exception:  # noqa: BLE001
+                current = ()
+            if current == cells:
+                continue
+            for column_key, value in zip(self._column_keys, cells):
+                table.update_cell(item_id, column_key, value, update_width=True)
+
+        if selected:
+            try:
+                index = table.get_row_index(selected)
+                if table.cursor_row != index:
+                    table.move_cursor(row=index, scroll=False)
+            except Exception:  # noqa: BLE001
+                pass
+        elif cursor_row is not None and table.row_count:
+            target = min(max(cursor_row, 0), table.row_count - 1)
+            if table.cursor_row != target:
+                table.move_cursor(row=target, scroll=False)
+
+        if table.scroll_x != scroll_x or table.scroll_y != scroll_y:
+            table.scroll_to(x=scroll_x, y=scroll_y, animate=False, force=True)
 
     def _current_item(self) -> dict[str, Any] | None:
         table = self.query_one("#ui-items", DataTable)
@@ -371,11 +440,12 @@ class MelosApp(App[None]):
         if not item:
             self.query_one("#ui-inspect-pane", Static).update("No take selected")
             return
-        metrics = _metric_summary(item, out_dir) or "none"
+        findings = _qa_findings(item, out_dir)
+        finding_lines = "\n".join(f"  {line}" for line in findings) if findings else "  none"
         text = (
             f"{item.get('id')}  {item.get('status')}  attempt {item.get('attempt') or '-'}\n"
             f"QA: {item.get('error') or 'none'}\n"
-            f"metrics: {metrics}\n"
+            f"metrics:\n{finding_lines}\n"
             f"artifact: {_home_prefix(item.get('artifact'))}\n"
             f"manifest: {_home_prefix(artifacts.get('manifest'))}"
         )
@@ -418,13 +488,18 @@ class MelosApp(App[None]):
     def action_inspect(self) -> None:
         item = self._current_item() or {}
         artifacts = self.controller.state.get("artifacts") or {}
+        out_dir = (self.controller.state.get("project") or {}).get("out_dir")
         history = artifacts.get("history") or []
         history_txt = ", ".join(_home_prefix(path) for path in history) if history else "not available"
+        findings = _qa_findings(item, out_dir)
+        finding_txt = "\n".join(f"  {line}" for line in findings) if findings else "  none"
         text = "\n".join(
             [
                 f"id: {item.get('id')}",
                 f"status: {item.get('status')}",
                 f"error: {item.get('error') or 'none'}",
+                "QA metrics:",
+                finding_txt,
                 f"artifact: {_home_prefix(item.get('artifact'))}",
                 f"manifest: {_home_prefix(artifacts.get('manifest'))}",
                 f"release: {_home_prefix(artifacts.get('final'))}",
