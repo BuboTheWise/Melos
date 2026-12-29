@@ -32,8 +32,13 @@ def main(argv: list[str] | None = None) -> int:
         keep_workspace=args.keep_workspace,
     )
     if args.json:
+        from melos.human_command import enrich_json_payload
+
         payload = {k: v for k, v in report.items() if k != "_steps"}
-        print(json.dumps(payload, indent=2))
+        cli_argv = ["agent-test", "--backend", args.backend, "--agent", args.agent, "--json"]
+        if args.model:
+            cli_argv.extend(["--model", args.model])
+        print(json.dumps(enrich_json_payload(payload, cli_argv), indent=2))
     else:
         sys.stdout.write(format_human_report(report))
     return int(report.get("exit_code", 1))

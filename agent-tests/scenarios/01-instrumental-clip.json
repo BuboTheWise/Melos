@@ -4,5 +4,5 @@
   "timeout_s": 180,
   "expected": "expected/01-instrumental-clip.json",
   "out_dir": "out",
-  "request": "Use the Melos skill. Create a 12 second instrumental clip from this brief: warm analog pads, soft pulse, spacious stereo field. Write job.json in the workspace, set qa.vocal_profile to instrumental, duration_s to 12, and run `melos produce job.json --out-dir ./out --json`. Keep every audio file under ./out. Captions must be positive-only. Do not invent ffmpeg graphs."
+  "request": "Follow the Melos skill. Step 1 is always `melos where --json`; use only the paths it returns. Create a 12 second instrumental clip from this brief: warm analog pads, soft pulse, spacious stereo field. Write job.json in the current workspace, set qa.vocal_profile to instrumental, duration_s to 12, and run `melos produce job.json --out-dir ./out --json`. Keep every audio file under ./out. Captions must be positive-only. Do not invent ffmpeg graphs."
 }

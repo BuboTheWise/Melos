@@ -91,10 +91,16 @@ def test_cli_bootstrap_dry_run_and_xpu_no_home_paths(tmp_path: Path, capsys) -> 
         rc = cli_main(["bootstrap", flag, "--dry-run", "--json"])
         assert rc == 0
         raw = capsys.readouterr().out
-        # Must never leak absolute user home paths
-        assert not re.search(r"/home/[a-zA-Z0-9._-]+", raw)
-        assert not re.search(r"/Users/[a-zA-Z0-9._-]+", raw)
         data = json.loads(raw)
+        # Report fields stay OPSEC-clean; fish-ready command fields may contain absolute paths.
+        scrubbed = {
+            k: v
+            for k, v in data.items()
+            if k not in {"human_command", "next_command", "detach_command", "reattach_command", "cwd"}
+        }
+        scrubbed_raw = json.dumps(scrubbed)
+        assert not re.search(r"/home/[a-zA-Z0-9._-]+", scrubbed_raw)
+        assert not re.search(r"/Users/[a-zA-Z0-9._-]+", scrubbed_raw)
         assert data["ok"] is True
         assert data["dry_run"] is True
         assert data["backend"] == expected_backend

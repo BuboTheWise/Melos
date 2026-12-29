@@ -196,7 +196,12 @@ The shared contract is documented in [tui-spec.md](tui-spec.md).
 
 ```fish
 env PYTHONPATH=src:. python3 -m pytest -q
-melos agent-test --backend mock --agent stub --json
+melos where
+melos projects
+melos doctor
+melos status
+melos clean
+melos agent-test --backend mock --agent stub
 ```
 
 See [AGENT-TESTS.md](AGENT-TESTS.md) for the real Hermes battery.

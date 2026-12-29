@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -36,15 +37,22 @@ from melos.vram import vram_handoff
 
 def _emit(payload: dict[str, Any], as_json: bool) -> None:
     if as_json:
-        print(json.dumps(payload, indent=2))
+        from melos.human_command import current_argv, enrich_json_payload
+
+        print(json.dumps(enrich_json_payload(payload, current_argv()), indent=2))
     else:
         for k, v in payload.items():
             print(f"{k}: {v}")
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
+    from melos.doctor import format_doctor_report
+
     report = run_doctor(install_dir=args.install_dir)
-    _emit(report, args.json)
+    if args.json:
+        _emit(report, True)
+    else:
+        sys.stdout.write(format_doctor_report(report))
     return 0 if report["ok"] else 1
 
 
@@ -437,6 +445,8 @@ def _cmd_style_sweep(args: argparse.Namespace) -> int:
 
 def _cmd_produce(args: argparse.Namespace) -> int:
     out_dir = args.out_dir or str(Path(args.job).with_suffix("")) + "_produce"
+    from melos.notify import send_notification
+
     report = run_qa_loop(
         args.job,
         out_dir=out_dir,
@@ -454,6 +464,10 @@ def _cmd_produce(args: argparse.Namespace) -> int:
         critic=args.critic,
         resume=bool(getattr(args, "resume", False)),
         reroll=bool(getattr(args, "reroll", False)),
+    )
+    send_notification(
+        "done" if report.get("ok") else "failed",
+        {"status": report.get("status"), "shipped_file": report.get("shipped_file")},
     )
     if args.json:
         _emit(report, True)
@@ -476,6 +490,58 @@ def _cmd_produce(args: argparse.Namespace) -> int:
     return int(report.get("exit_code", 0 if report.get("ok") else 3))
 
 
+def _cmd_where(args: argparse.Namespace) -> int:
+    from melos.paths import resolve_where
+
+    from melos.paths import format_where_report
+
+    report = resolve_where(write=not args.no_write_config)
+    if args.json:
+        _emit(report, True)
+    else:
+        sys.stdout.write(format_where_report(report))
+    return 0 if report.get("ok") else 2
+
+
+def _cmd_status(args: argparse.Namespace) -> int:
+    from melos.job_status import collect_status, format_status_report
+    from melos.notify import send_notification
+
+    report = collect_status()
+    for job in report.get("jobs") or []:
+        if job.get("pid") and not job.get("alive"):
+            send_notification("worker_died", {"pid": job.get("pid"), "out_dir": job.get("out_dir")})
+    if args.json:
+        _emit(report, True)
+    else:
+        sys.stdout.write(format_status_report(report))
+    return 0 if report.get("ok") else 2
+
+
+def _cmd_clean(args: argparse.Namespace) -> int:
+    from melos.clean import format_clean_report, run_clean
+
+    report = run_clean(apply=bool(args.apply))
+    if args.json:
+        _emit(report, True)
+    else:
+        sys.stdout.write(format_clean_report(report))
+    return 0 if report.get("ok") else 2
+
+
+def _cmd_projects(args: argparse.Namespace) -> int:
+    from melos.paths import list_projects
+
+    from melos.paths import format_projects_report
+
+    report = list_projects()
+    if args.json:
+        _emit(report, True)
+    else:
+        sys.stdout.write(format_projects_report(report))
+    return 0 if report.get("ok") else 2
+
+
 def _cmd_agent_test(args: argparse.Namespace) -> int:
     from melos.agent_test import default_model, format_human_report, run_battery
 
@@ -491,8 +557,10 @@ def _cmd_agent_test(args: argparse.Namespace) -> int:
         _emit({"ok": False, "error": str(exc), "exit_code": 2}, args.json)
         return 2
     if args.json:
+        from melos.human_command import current_argv, enrich_json_payload
+
         payload = {k: v for k, v in report.items() if k != "_steps"}
-        print(json.dumps(payload, indent=2))
+        print(json.dumps(enrich_json_payload(payload, current_argv()), indent=2))
     else:
         sys.stdout.write(format_human_report(report))
     return int(report.get("exit_code", 1))
@@ -787,6 +855,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_tui.add_argument("--snapshot", action="store_true", help="Print ui-state/1 JSON and exit")
     p_tui.set_defaults(func=_cmd_tui)
 
+    p_where = sub.add_parser("where", help="Print discovered Melos, skill, model, and project paths.")
+    p_where.add_argument("--json", action="store_true")
+    p_where.add_argument("--no-write-config", action="store_true", help="Do not create or update the shared paths config")
+    p_where.set_defaults(func=_cmd_where)
+
+    p_proj = sub.add_parser("projects", help="List song-project tracks from discovered project roots.")
+    p_proj.add_argument("--json", action="store_true")
+    p_proj.set_defaults(func=_cmd_projects)
+
+    p_status = sub.add_parser("status", help="Show running or detached Melos jobs.")
+    p_status.add_argument("--json", action="store_true")
+    p_status.set_defaults(func=_cmd_status)
+
+    p_clean = sub.add_parser("clean", help="Prune failed takes and temp files. Dry-run unless --apply.")
+    p_clean.add_argument("--dry-run", action="store_true", default=True, help="Show candidates without deleting (default)")
+    p_clean.add_argument("--apply", action="store_true", help="Delete the dry-run candidates")
+    p_clean.add_argument("--json", action="store_true")
+    p_clean.set_defaults(func=_cmd_clean)
+
     p_at = sub.add_parser(
         "agent-test",
         help="Run the agent-in-the-loop battery graded against expected samples.",
@@ -861,7 +948,9 @@ def _cmd_tui(args: argparse.Namespace) -> int:
         print(f"melos tui: {exc}", file=sys.stderr)
         return 2
     if args.snapshot:
-        print(json.dumps(state, indent=2))
+        from melos.human_command import current_argv, enrich_json_payload
+
+        print(json.dumps(enrich_json_payload(state, current_argv()), indent=2))
         return 0
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         print("melos tui requires an interactive terminal; use --snapshot for JSON state", file=sys.stderr)
@@ -888,6 +977,8 @@ def _cmd_tui(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    raw_argv = list(argv) if argv is not None else sys.argv[1:]
+    os.environ["MELOS_CLI_ARGV"] = "\x1f".join(raw_argv)
     if getattr(args, "cmd", None) == "tui" and int(getattr(args, "max_attempts", 3)) < 1:
         parser.error("--max-attempts must be a positive integer")
     progress_path = getattr(args, "progress_jsonl", None)

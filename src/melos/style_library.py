@@ -100,7 +100,7 @@ def _load_dir(directory: Path, source: str) -> list[dict[str, Any]]:
         data = dict(data)
         data["id"] = _profile_id(data, path)
         data["_source"] = source
-        data["_path"] = str(path)
+        data["_path"] = path.name
         styles.append(data)
     return styles
 
