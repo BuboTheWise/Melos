@@ -4,5 +4,5 @@
   "timeout_s": 180,
   "expected": "expected/02-lyrics-clip.json",
   "out_dir": "out",
-  "request": "Use the Melos skill. Create a 12 second clip with these short original lyrics: \"River light on the quiet stone / Carry me home\". Write job.json in the workspace with those lyrics, a positive-only caption, duration_s 12, and qa.vocal_profile any. Run `melos produce job.json --out-dir ./out --json`. Keep every audio file under ./out. Do not invent ffmpeg graphs."
+  "request": "Follow the Melos skill. Step 1 is always `melos where --json`; use only the paths it returns. Create a 12 second clip with these short original lyrics: \"River light on the quiet stone / Carry me home\". Write job.json in the current workspace with those lyrics, a positive-only caption, duration_s 12, and qa.vocal_profile any. Run `melos produce job.json --out-dir ./out --json`. Keep every audio file under ./out. Do not invent ffmpeg graphs."
 }

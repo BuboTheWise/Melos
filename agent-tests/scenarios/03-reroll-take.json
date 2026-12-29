@@ -5,5 +5,5 @@
   "expected": "expected/03-reroll-take.json",
   "out_dir": "out",
   "preserve_finished_take": true,
-  "request": "Use the Melos skill. First produce a 12 second instrumental clip into ./out with `melos produce job.json --out-dir ./out --json`. Then re-roll that same out-dir in place with `melos produce job.json --out-dir ./out --reroll --json` so the finished take is archived under ./out/history/take_01/ and is not overwritten. Keep every audio file under ./out. Captions must be positive-only."
+  "request": "Follow the Melos skill. Step 1 is always `melos where --json`; use only the paths it returns. First produce a 12 second instrumental clip into ./out with `melos produce job.json --out-dir ./out --json`. Then re-roll that same out-dir in place with `melos produce job.json --out-dir ./out --reroll --json` so the finished take is archived under ./out/history/take_01/ and is not overwritten. Keep every audio file under ./out. Captions must be positive-only."
 }

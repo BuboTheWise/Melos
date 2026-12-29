@@ -42,18 +42,19 @@ HERMES_HOME=<temp>/hermes-home hermes chat --cli --oneshot --quiet --yolo \
 
 `melos agent-test` starts no network server.
 
-## Run the battery
-
-From the Melos checkout, fish syntax:
+## Run it yourself
 
 ```fish
-python3 -m venv .venv
-.venv/bin/pip install -e '.[dev]'
-.venv/bin/melos agent-test --backend mock --agent stub --json
-.venv/bin/melos agent-test --backend real --agent hermes --model qwen2.5:9b
+python3 -m venv .venv; and .venv/bin/pip install -e '.[dev]'; and .venv/bin/melos agent-test --backend mock --agent stub
 ```
 
-The same battery is available as `python agent-tests/run.py`.
+Use `--json` when a program such as Opsis needs the machine-readable report. The same battery is available as `python agent-tests/run.py`. For a real Hermes agent and ACE-Step, run `melos agent-test --backend real --agent hermes --model qwen2.5:9b`.
+
+## Ask a Hermes agent
+
+```text
+Run the Melos agent-test battery and report PASS or FAIL for each scenario.
+```
 
 ## How to read results
 
@@ -119,6 +120,8 @@ Exit codes:
       "failed_checks": [],
       "hint": null,
       "agent_exit_code": 0,
+      "human_command": "'/home/<user>/Melos/.venv/bin/melos' agent-test --backend mock --agent stub --json",
+      "next_command": "'/home/<user>/Melos/.venv/bin/melos' verify '/home/<user>/Melos/agent-tests/results/<stamp>-stub/01-instrumental-clip-manifest.json' --json",
       "output_paths": {
         "workspace": "...",
         "out_dir": "...",

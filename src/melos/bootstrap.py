@@ -29,10 +29,9 @@ DEFAULT_PINS_PATH = Path(__file__).resolve().parent / "pins.json"
 
 def default_install_dir() -> Path:
     """Return the runtime install root (never written into any repo file)."""
-    env_dir = os.environ.get("MELOS_HOME")
-    if env_dir:
-        return Path(env_dir).expanduser()
-    return Path.home() / ".local" / "share" / "melos"
+    from melos.paths import install_dir
+
+    return install_dir()
 
 
 def sanitize_display_path(path: str | Path) -> str:

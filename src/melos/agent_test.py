@@ -187,9 +187,18 @@ def run_stub_agent(scenario: dict[str, Any], workspace: Path, env: dict[str, str
         cmd = [sys.executable, "-m", "melos", "produce", str(job_path), "--out-dir", str(out_dir), "--json", *extra]
         return subprocess.run(cmd, cwd=str(workspace), env=env, capture_output=True, text=True, check=False)
 
+    where = subprocess.run(
+        [sys.executable, "-m", "melos", "where", "--json", "--no-write-config"],
+        cwd=str(workspace),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     first = _produce([])
     transcript = [
-        {"role": "stub", "command": "melos produce job.json --out-dir ./out --json", "exit_code": first.returncode}
+        {"role": "stub", "command": "melos where --json", "exit_code": where.returncode},
+        {"role": "stub", "command": "melos produce job.json --out-dir ./out --json", "exit_code": first.returncode},
     ]
     if first.returncode != 0:
         return {
@@ -451,6 +460,15 @@ def run_battery(
             "failed": total - passed,
             "pass_rate": report["pass_rate"],
         }
+        first_manifest = next(
+            (row.get("manifest_path") for row in report["scenarios"] if row.get("manifest_path")),
+            None,
+        )
+        report["next_command"] = (
+            f"melos verify {first_manifest} --json"
+            if report["ok"] and first_manifest
+            else "melos agent-test --backend mock --agent stub"
+        )
 
         safe_model = "".join(ch if ch.isalnum() or ch in "-._" else "_" for ch in str(report["model"]))
         artifact_dir = results_root / f"{stamp}-{safe_model}"
@@ -503,11 +521,27 @@ def format_human_report(report: dict[str, Any]) -> str:
                 lines.append(f"  hint: {first.get('hint') or row.get('hint')}")
     summary = report.get("summary") or {}
     lines.append("")
+    lines.append(f"{'Scenario':<24} {'Result':<6} Detail")
+    lines.append(f"{'-' * 24} {'-' * 6} {'-' * 40}")
+    for row in report.get("scenarios") or []:
+        status = "PASS" if row.get("status") == "pass" else "FAIL"
+        detail = row.get("song_path") or row.get("hint") or ""
+        lines.append(f"{row.get('scenario', ''):<24} {status:<6} {detail}")
+    lines.append("")
     lines.append(
-        f"Summary  model={summary.get('model')}  backend={summary.get('backend')}  "
+        f"Result  {'PASS' if report.get('ok') else 'FAIL'}  "
+        f"model={summary.get('model')}  backend={summary.get('backend')}  "
         f"passed={summary.get('passed')}  failed={summary.get('failed')}  "
         f"pass_rate={summary.get('pass_rate')}"
     )
+    if report.get("ok"):
+        manifest = next((r.get("manifest_path") for r in report.get("scenarios") or [] if r.get("manifest_path")), None)
+        lines.append(f"next: melos verify {manifest} --json" if manifest else "next: melos where --json")
+    else:
+        first_fail = next((r for r in report.get("scenarios") or [] if r.get("status") != "pass"), None)
+        hint = (first_fail or {}).get("hint") or "Re-run the failed scenario after applying the printed hint."
+        lines.append(f"hint: {hint}")
+        lines.append("next: melos agent-test --backend mock --agent stub")
     if report.get("results_path"):
         lines.append(f"results: {report['results_path']}")
     return "\n".join(lines) + "\n"

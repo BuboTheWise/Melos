@@ -10,6 +10,23 @@
 
 Melos is **genre-agnostic, artist-agnostic, and vocal-profile-agnostic**. Genre, mood, vocal constraints, key, tempo, loudness targets, reference audio, and QA thresholds belong to each user's song project, in its profile and `job.json` files. They are never hardcoded in Melos (`qa.vocal_profile` defaults to `"any"`).
 
+## Verify your install with a Hermes agent
+
+Paste this prompt into a Hermes agent. It contains no machine paths.
+
+```text
+Load the melos skill. Run `melos where`. If Melos is missing, clone from github.com/BuboTheWise/Melos and pip install -e. Run `melos doctor`. Run `melos agent-test --backend mock`. If doctor reports no usable GPU here, run the real battery on a GPU host I name over SSH; otherwise run it locally with `--backend real --model <your ollama model>`. Report the PASS/FAIL table, the song paths, and the human_command for each step.
+```
+
+The full song-to-video proof lives in the Opsis README (`opsis agent-test --all --with-melos`).
+
+### Run it yourself
+
+```fish
+python3 -m venv .venv; and .venv/bin/pip install -e '.[dev]'; and .venv/bin/melos agent-test --backend mock --agent stub
+```
+
+See [docs/AGENT-TESTS.md](docs/AGENT-TESTS.md) for how to read the PASS/FAIL table and the real-backend battery.
 
 ## Shareable Sonic Profiles
 
@@ -102,6 +119,8 @@ Every verb supports `--json` for deterministic automation by local LLM agents:
 - `melos style-sweep --lyrics <lyrics.txt>`: builds one `melos-job/1` per selected style and seed (`--profiles`, `--styles-dir`, `--vocal-profile`, `--seeds`, `--mode text2music|cover`, `--src-audio`); `--dry-run --json` returns the task list and Mode C routing plan, and a live run writes ranked `style-sweep-comparison.json` / `style-sweep-comparison.md`.
 - `melos profile export` / `import`: portable **Shareable Sonic Profiles** (`melos-sonic-profile/1` JSON and verified `.melos-profile.zip` bundles with optional CC0/self-owned `<=30s` reference slice, SHA-256 manifest, and strict OPSEC scanning).
 - `melos intent init` / `validate`: structured **Lyric Intent & Liner Notes** (`lyrics/intent.md`) kept alongside every track's lyrics.
+- `melos where`: discover the Melos checkout, venv binary, skills, models, and song-project roots. See [docs/PATHS.md](docs/PATHS.md).
+- `melos projects`: list tracks under the discovered project roots.
 - `melos agent-test`: agent-in-the-loop battery that drives Hermes (or a CI stub) with the Melos skill and grades clips against expected samples. `--json` reports song path and SHA-256. See [docs/AGENT-TESTS.md](docs/AGENT-TESTS.md).
 
 ## Closed-loop QA (`melos produce`)
