@@ -26,6 +26,7 @@ from melos.engine import (
     SubprocessAceStepBackend,
     check_reference_audio_warnings,
     resolve_device,
+    resolve_engine_backend,
 )
 from melos.provenance import build_manifest, verify_manifest, write_manifest
 from melos.qa import check_edit_integrity, evaluate_audio
@@ -220,7 +221,7 @@ def run_job(
     eng: EngineBackend = (
         backend
         if backend is not None
-        else SubprocessAceStepBackend(install_dir=install_dir)
+        else resolve_engine_backend(install_dir=install_dir)
     )
     resolved_dev = resolve_device(device)
 

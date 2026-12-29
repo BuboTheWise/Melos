@@ -14,7 +14,7 @@ FORBIDDEN_PATTERNS = [
     re.compile(r"\b(?:cthugha|glaux|otus|nyarlathotep|yog-sothoth)\b", re.IGNORECASE),
 ]
 
-SCAN_DIRS = ("src", "tests", "skills", "docs", "hermes_plugin")
+SCAN_DIRS = ("src", "tests", "skills", "docs", "hermes_plugin", "agent-tests")
 SCAN_FILES = ("README.md", "AGENTS.md", "pyproject.toml")
 
 

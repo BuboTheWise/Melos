@@ -63,6 +63,15 @@ class EngineBackend(Protocol):
     def render(self, request: EngineRequest) -> EngineResult: ...
 
 
+def resolve_engine_backend(install_dir: str | Path | None = None) -> EngineBackend:
+    """Return the mock tone backend when MELOS_ENGINE=mock, else ACE-Step."""
+    from melos.mock_engine import MockToneBackend, mock_engine_enabled
+
+    if mock_engine_enabled():
+        return MockToneBackend()
+    return SubprocessAceStepBackend(install_dir=install_dir)
+
+
 def resolve_device(device: str = "auto") -> str:
     """Resolve 'auto' to cuda, rocm, xpu, or cpu without failing if torch is absent."""
     if device != "auto":

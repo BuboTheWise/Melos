@@ -15,3 +15,6 @@ melos-workers.json
 *.wav
 *.mp3
 *.flac
+
+# Agent-test run artifacts (keep scenario specs and expected samples)
+agent-tests/results/
