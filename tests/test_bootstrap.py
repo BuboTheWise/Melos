@@ -46,6 +46,44 @@ def test_tracked_pins_pass_lic2_and_schema() -> None:
     assert any("LIC-2" in e for e in errs_g)
 
 
+def test_tracked_pins_carry_real_commits_and_files_list() -> None:
+    """ENG-1: pins.json mirrors docs/specs/engine-pins.json — real commits + files list."""
+    manifest = json.loads(
+        (Path(__file__).resolve().parents[1] / "docs" / "specs" / "engine-pins.json").read_text()
+    )
+    pins = load_pins()
+    assert pins["engine"]["commit"] == manifest["engines"]["ace-step-1.5"]["commit"]
+    assert pins["engine"]["commit"] == "2e59c9d00d62c86ddb3d3b779203a20663f001f7"
+    assert pins["cpp_engine"]["commit"] == manifest["engines"]["acestep.cpp"]["commit"]
+    assert pins["cpp_engine"]["commit"] == "dea01b490beb0a58dfd6d4b8d37bfb8392236176"
+    assert pins["files"] == manifest["files"]
+    assert len(pins["files"]) > 0
+    # HSA_OVERRIDE_GFX_VERSION is not part of the pinned rocm env (ENG-6).
+    assert "HSA_OVERRIDE_GFX_VERSION" not in pins["torch_backends"]["rocm"].get("env", {})
+
+
+def test_validate_pins_rejects_empty_file_sha256() -> None:
+    """ENG-1: a pin whose sha256 is the empty-file SHA-256 fails closed."""
+    from melos.bootstrap import EMPTY_FILE_SHA256
+
+    assert EMPTY_FILE_SHA256 == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+    # A checkpoint pinned to the SHA-256 of the empty file fails closed.
+    bad_ckpt = copy.deepcopy(load_pins())
+    bad_ckpt["checkpoints"][0]["sha256"] = EMPTY_FILE_SHA256
+    errs = validate_pins(bad_ckpt)
+    assert any("checkpoints[0]" in e and "empty-file" in e for e in errs)
+
+    # A manifest file entry with the empty-file hash fails closed too.
+    bad_file = copy.deepcopy(load_pins())
+    bad_file["files"][3]["sha256"] = EMPTY_FILE_SHA256
+    errs_f = validate_pins(bad_file)
+    assert any("files[3]" in e and "empty-file" in e for e in errs_f)
+
+    # A clean copy still validates with zero errors.
+    assert validate_pins(copy.deepcopy(load_pins())) == []
+
+
 def test_verify_checkpoints_pass_and_fail_closed(tmp_path: Path) -> None:
     media = tmp_path / "media"
     pins = _make_custom_pins(media)
