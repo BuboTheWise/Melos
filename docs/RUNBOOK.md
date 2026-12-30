@@ -13,6 +13,8 @@ python3 -m venv .venv
 
 Then bootstrap the engine for the host. Choose `--cuda` (NVIDIA), `--rocm` (discrete AMD), `--vulkan` (16 GB BC-250 or Intel Arc/Xe via `acestep.cpp`; planned, not implemented yet), or `--cpu` (planned: acestep.cpp on CPU). Until the engine install issues land, `melos bootstrap` only plans and verifies files; see `docs/specs/engine-install.md`. Use `--from-media <path>` to install from local offline media.
 
+The `--vulkan` commands below are planned and fail until the engine install issues land. Today, use the flag for the host you have (`--cuda`, `--rocm` or `--cpu`) only to print the plan and verify files.
+
 ```fish
 .venv/bin/melos bootstrap --vulkan --dry-run --json
 .venv/bin/melos bootstrap --vulkan --json
