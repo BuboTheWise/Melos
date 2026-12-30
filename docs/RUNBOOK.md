@@ -11,7 +11,7 @@ python3 -m venv .venv
 .venv/bin/pip install -e '.[audio,whisper,separator]'
 ```
 
-Then bootstrap the engine for the host. Choose `--cuda` (NVIDIA), `--rocm` (discrete AMD), `--vulkan` (16 GB BC-250 or Intel Arc/Xe via `acestep.cpp`), or `--cpu`. Use `--from-media <path>` to install from local offline media.
+Then bootstrap the engine for the host. Choose `--cuda` (NVIDIA), `--rocm` (discrete AMD), `--vulkan` (16 GB BC-250 or Intel Arc/Xe via `acestep.cpp`; planned, not implemented yet), or `--cpu` (planned: acestep.cpp on CPU). Until the engine install issues land, `melos bootstrap` only plans and verifies files; see `docs/specs/engine-install.md`. Use `--from-media <path>` to install from local offline media.
 
 ```fish
 .venv/bin/melos bootstrap --vulkan --dry-run --json

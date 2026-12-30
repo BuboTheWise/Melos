@@ -6,78 +6,214 @@ Status: specified 2026-12-30, not implemented. Every hardware path below is **[U
 
 At commit `eaa31de`, Melos cannot install or run a real render engine:
 
-- `src/melos/pins.json` pins a nonexistent `ace-step/ACE-Step-1.5` commit and uses the empty-file SHA-256 (`e3b0c442...`) for all four checkpoints.
-- `src/melos/bootstrap.py` only prints a plan and verifies files; it never clones, installs PyTorch, or downloads weights.
-- `src/melos/engine.py` invokes a nonexistent `acestep/cli.py` or `-m acestep --config` with wrong JSON field names and `sys.executable` instead of an engine venv.
-- `resolve_device` requires `torch` inside the Melos venv, and `melos doctor` reports `ok: true` when no engine is installed.
-- `pins.json` sets `HSA_OVERRIDE_GFX_VERSION=10.3.0` for every AMD GPU, and `docs/RUNBOOK.md` points BC-250 hosts at `--rocm` even though stock ROCm PyTorch has no `gfx1013` kernels.
-- `src/melos/analyze.py` ignores pinned checkpoint paths for `audio-separator` and `faster-whisper`.
+- `src/melos/pins.json` pins a nonexistent ACE-Step commit and uses the empty-file SHA-256 (`e3b0c442...`) for its checkpoints.
+- `src/melos/bootstrap.py` only prints a plan, copies from media and verifies files; it never clones, installs PyTorch, builds an engine or downloads weights.
+- `src/melos/engine.py` invokes a nonexistent `acestep/cli.py` or `-m acestep --config` with field names the engine does not read, using `sys.executable` instead of an engine venv.
+- `resolve_device` looks for `torch` inside the Melos venv, which does not install torch.
+- `melos doctor` reports `ok: true` when no engine is installed (`tests/test_bootstrap.py` asserts this for a missing install dir).
+- `pins.json` sets `HSA_OVERRIDE_GFX_VERSION=10.3.0` for every AMD GPU.
+- `src/melos/analyze.py` ignores the pinned checkpoint paths for `audio-separator` and `faster-whisper`.
 
 ## Target matrix
 
-| Hardware | Flag | Engine | Compute | Status |
+| Hardware | Bootstrap flag | Engine | Compute | Status |
 |---|---|---|---|---|
-| NVIDIA GPU | `--cuda` | ACE-Step 1.5 (Python venv) | PyTorch 2.10 `cu128` | [UNVERIFIED] |
-| Discrete AMD GPU | `--rocm` | ACE-Step 1.5 (Python venv) | PyTorch `rocm6.4` (`pt` LM backend) | [UNVERIFIED] |
-| BC-250 (`gfx1013`, 16 GB) | `--vulkan` | `acestep.cpp` (MIT, GGUF) | Vulkan (`--device Vulkan0`) | [UNVERIFIED] |
-| Intel Arc / Xe | `--vulkan` | `acestep.cpp` (MIT, GGUF) | Vulkan (`--device Vulkan0`) | [UNVERIFIED] |
-| CPU-only / CI | `--cpu` | ACE-Step 1.5 (Python venv) | PyTorch CPU | [UNVERIFIED] |
+| NVIDIA GPU | `--cuda` | ACE-Step 1.5 (Python, engine venv) | PyTorch 2.10 `cu128` | [UNVERIFIED] |
+| Discrete AMD GPU | `--rocm` | ACE-Step 1.5 (Python, engine venv) | PyTorch `rocm6.4`, LM backend `pt` | [UNVERIFIED] |
+| BC-250 (`gfx1013`, 16 GB) | `--vulkan` | acestep.cpp | Vulkan | [UNVERIFIED] |
+| Intel Arc / Xe | `--vulkan` | acestep.cpp | Vulkan | [UNVERIFIED] |
+| CPU-only / CI | `--cpu` | acestep.cpp | CPU (`--device CPU`) | [UNVERIFIED] |
 
-**Intel decision:** Upstream `ACE-Step-1.5` `requirements-xpu.txt` does not ship Linux PyTorch XPU wheels. Intel Arc and Xe hosts use `--vulkan` via `acestep.cpp`, which runs natively on Vulkan with MIT GGUF weights and no PyTorch XPU dependency. Passing `--xpu` fails fast with a message pointing to `--vulkan` or `--cpu` unless `MELOS_XPU_TORCH_INDEX` is explicitly set.
+**Intel decision:** upstream `requirements-xpu.txt` has no Linux PyTorch XPU wheels, so Intel uses `--vulkan`. `--xpu` stays accepted by the parser but exits 2 with `Intel GPUs use: melos bootstrap --vulkan`.
 
-## Pinned engines and weights
+**CPU decision:** CPU uses acestep.cpp built with `./buildcpu.sh`, the same code path as Vulkan, so no separate CPU PyTorch stack is installed.
 
-All engines and weights are MIT-licensed and free of Meta/Facebook and Google models (LIC-2).
+## Pins
 
-### Python engine: ACE-Step 1.5 (`--cuda`, `--rocm`, `--cpu`)
+`docs/specs/engine-pins.json` (checked in with this spec) lists every engine commit and every file bootstrap installs, with `path` (relative to `<install_dir>/checkpoints/`), `bytes`, `sha256`, `url`, `required` and `backends`. It includes the config, tokenizer and `.py` files ACE-Step loads beside each weight file, the whisper companions, and the separator checkpoint URL. The small-file hashes were recomputed from the pinned revisions and match Pithos `offline/image.lock`; large files use the LFS SHA-256 from the Hugging Face API.
 
-- Repo: `https://github.com/ACE-Music/ACE-Step-1.5.git` (MIT), commit `2e59c9d00d62c86ddb3d3b779203a20663f001f7` (matches Pithos `offline/image.lock`).
-- Python: 3.11 or 3.12 in an isolated engine venv `<install_dir>/ace-step-1.5/.venv`.
-- Weights from `ACE-Music/Ace-Step1.5` at revision `19671f406d603126926c1b7e2adc169acbcade22` (MIT). All four components are required:
+- ACE-Step 1.5 source: `https://github.com/ACE-Music/ACE-Step-1.5.git`, commit `2e59c9d00d62c86ddb3d3b779203a20663f001f7` (same as Pithos lock). Python 3.11 or 3.12.
+- acestep.cpp source: `https://github.com/ServeurpersoCom/acestep.cpp.git`, commit `dea01b490beb0a58dfd6d4b8d37bfb8392236176`, submodule `ggml` at `9b044a1dabb929ba14444fab3fdff5ddebe067ee`.
 
-| Component | Path under `<install_dir>/checkpoints/` | Bytes | SHA-256 |
-|---|---|---|---|
-| DiT turbo | `acestep-v15-turbo/model.safetensors` | 4787825604 | `3f6e0797fad420a39bd33979eb6e840e30989e34a3794e843d23b60ec6e422d7` |
-| Silence latent | `acestep-v15-turbo/silence_latent.pt` | 3841215 | `a778e9dd942f5e8b2c09c55370782d318834432b03dabbcdf70e6ed49ad6358b` |
-| VAE | `vae/diffusion_pytorch_model.safetensors` | 337431388 | `da17edb604c40deaf09e9b24974e590d1ca83a374070e5d0884cfa4bed9a99b0` |
-| 5Hz LM 1.7B | `acestep-5Hz-lm-1.7B/model.safetensors` | 3708521528 | `f161689da73e5ecefa28ff780d51c2d92a00f056d021d7933c779ed5c6cd7db8` |
-| Text encoder | `Qwen3-Embedding-0.6B/model.safetensors` | 1191586416 | `0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd` |
+`src/melos/pins.json` keeps its schema. Its `engine` repo and commit become the ACE-Step values above, the hashes of its existing checkpoint entries become the manifest values, `HSA_OVERRIDE_GFX_VERSION` is removed from `torch_backends.rocm.env`, and it gains a `files` list copied from the manifest (same objects), so the installed package carries every hash. `docs/specs/engine-pins.json` is the reviewable source for that list.
 
-Supporting config and tokenizer JSON/py files in those four folders are fetched alongside them and verified against Pithos `offline/image.lock` when present.
+## Install layout
 
-### Vulkan engine: acestep.cpp (`--vulkan`)
+`<install_dir>` is `melos.paths.install_dir()` (`MELOS_INSTALL_DIR`, else `~/.local/share/melos`).
 
-- Repo: `https://github.com/ServeurpersoCom/acestep.cpp.git` (MIT), commit `dea01b490beb0a58dfd6d4b8d37bfb8392236176`, cloned with `--recurse-submodules` and built with `./buildvulkan.sh` (CMake `-DGGML_VULKAN=ON`).
-- Binaries installed to `<install_dir>/acestep.cpp/build/ace-lm` and `<install_dir>/acestep.cpp/build/ace-synth`.
-- Weights from `Serveurperso/ACE-Step-1.5-GGUF` at revision `666ac70204440867d8c01ba4b119cc79c95b370a` (MIT), stored under `<install_dir>/checkpoints/gguf/`:
+| Path | Content |
+|---|---|
+| `<install_dir>/ace-step-1.5/` | ACE-Step checkout at the pinned commit, with `.venv/` |
+| `<install_dir>/acestep.cpp/` | acestep.cpp checkout with submodule, binaries in `build/ace-lm` and `build/ace-synth` |
+| `<install_dir>/checkpoints/` | every file from the manifest, at its `path` |
+| `<install_dir>/install_state.json` | existing state file, plus `engine_kind` (`ace-step-1.5` or `acestep.cpp`) |
 
-| Role | Filename | Bytes | SHA-256 |
-|---|---|---|---|
-| DiT turbo | `acestep-v15-turbo-Q8_0.gguf` | 2549528000 | `288f708a61cfc241013a98a62f98ba331f83fe34d0d3559acdd9b0f6a2f7cd6b` |
-| VAE | `vae-BF16.gguf` | 337420928 | `0599862ac5d15cd308e1d2e368373aea6c02e25ebd1737ad4a4562a0901b0ef8` |
-| 5Hz LM 1.7B | `acestep-5Hz-lm-1.7B-Q8_0.gguf` | 1975837568 | `726f99a82f050b32ebc5c5e36acaa9d7acd06bfe5e579a62b00e0d0d6d0b7ec6` |
-| Text encoder | `Qwen3-Embedding-0.6B-Q8_0.gguf` | 784144960 | `972f23255e46adfe744a0eb9a0039f3c63988f65753b0968d776e8b27168c321` |
+**Offline media.** `--from-media <path>` keeps the search order in `_find_media_file`: `<path>/checkpoints/<file>`, `<path>/melos/checkpoints/<file>`, `<path>/<file>`, `<path>/<basename>`. Pithos restores the payload's `melos/` folder to `$TARGET/melos/` and prints `--from-media $TARGET`, so files land under `$TARGET/melos/checkpoints/`. Engine sources are looked up as `<path>/melos/ace-step-1.5` or `<path>/ace-step-1.5` (existing), and `<path>/melos/acestep.cpp` or `<path>/acestep.cpp` (new). Pithos does not stage either engine source today.
 
-Total Vulkan GGUF set is about 5.6 GB on disk, leaving headroom inside the 16 GB BC-250 unified memory budget once Ollama is unloaded.
+## Install commands
 
-### Optional QA weights
+Disk: before downloading, free space must be at least the bytes still to fetch plus 5 GB; otherwise stop and print both numbers.
 
-- Stem separator: `separator/model_bs_roformer_ep_317_sdr_12.9755.ckpt` (MIT), SHA-256 `5b84f37e8d444c8cb30c79d77f613a41c05868ff9c9ac6c7049c00aefae115aa`.
-- Whisper lyric QA: `Systran/faster-whisper-small` rev `536b0662742c02347bc0e980a01041f333bce120` (MIT), `whisper/faster-whisper-small/model.bin` (483546902 bytes), SHA-256 `3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671`.
+Downloads: `curl -fL --retry 3 -C -` into `<file>.part`, check size and SHA-256, then rename. A file already matching is skipped. A bad hash deletes the part and fails naming the file.
+
+### `--cuda`
+
+```sh
+git clone https://github.com/ACE-Music/ACE-Step-1.5.git <install_dir>/ace-step-1.5
+git -C <install_dir>/ace-step-1.5 checkout 2e59c9d00d62c86ddb3d3b779203a20663f001f7
+cd <install_dir>/ace-step-1.5 && uv sync
+```
+
+`uv sync` installs torch 2.10.0+cu128 on Linux x86_64 from `pyproject.toml`. If `uv` is missing, install it first with `python3 -m pip install uv` into the Melos venv.
+
+### `--rocm`
+
+From upstream `docs/en/ACE-Step1.5-Rocm-Manual-Linux.md`:
+
+```sh
+git clone https://github.com/ACE-Music/ACE-Step-1.5.git <install_dir>/ace-step-1.5
+git -C <install_dir>/ace-step-1.5 checkout 2e59c9d00d62c86ddb3d3b779203a20663f001f7
+cd <install_dir>/ace-step-1.5
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python torch torchaudio torchvision --index-url https://download.pytorch.org/whl/rocm6.4
+uv pip install --python .venv/bin/python -r requirements-rocm-linux.txt
+uv pip install --python .venv/bin/python -e .
+```
+
+Do not set `HSA_OVERRIDE_GFX_VERSION`. Upstream's ROCm start script defaults it to `11.0.0`, which is wrong for other cards. Melos sets it only when `MELOS_HSA_OVERRIDE_GFX_VERSION` is set.
+
+### `--vulkan` and `--cpu`
+
+Build prerequisites: `git`, `cmake` (3.14 or newer), a C++17 compiler (`gcc` or `clang`, plus `make`), for the CPU build a BLAS library (`openblas`, because `buildcpu.sh` passes `-DGGML_BLAS=ON`), and for Vulkan `glslc` (package `shaderc`), the Vulkan loader and headers (packages `vulkan-icd-loader`, `vulkan-headers`) and a Vulkan driver (`vulkan-radeon` on AMD, `vulkan-intel` on Intel). If one is missing, stop and name the missing program and these package names.
+
+```sh
+git clone --recurse-submodules https://github.com/ServeurpersoCom/acestep.cpp.git <install_dir>/acestep.cpp
+git -C <install_dir>/acestep.cpp checkout dea01b490beb0a58dfd6d4b8d37bfb8392236176
+git -C <install_dir>/acestep.cpp submodule update --init --recursive
+cd <install_dir>/acestep.cpp && ./buildvulkan.sh    # --cpu uses ./buildcpu.sh
+```
+
+After a Vulkan build, pick the device. acestep.cpp has no list-devices flag. If `vulkaninfo` is installed, run `vulkaninfo --summary` and take the first `deviceName` that does not contain `llvmpipe`, mapped to `Vulkan0`, `Vulkan1` and so on in listing order. If `vulkaninfo` is missing, use `Vulkan0`. Record the chosen name as `device` in `install_state.json`. If a render later prints `--device <name> not found`, fail with that message. CPU records `CPU`.
+
+## Python runner (CUDA and ROCm)
+
+New file `src/melos/acestep_runner.py`. `SubprocessAceStepBackend` runs it by path, because the engine venv does not have Melos installed:
+
+```sh
+<install_dir>/ace-step-1.5/.venv/bin/python <dir of melos/engine.py>/acestep_runner.py --request <out_wav>.engine_req.json
+```
+
+The runner imports `AceStepHandler` from `acestep.handler`, `LLMHandler` from `acestep.llm_inference`, and `GenerationParams`, `GenerationConfig`, `generate_music` from `acestep.inference`. It sets `ACESTEP_CHECKPOINTS_DIR=<install_dir>/checkpoints` before importing.
+
+- `AceStepHandler().initialize_service(project_root=<install_dir>/ace-step-1.5, config_path="acestep-v15-turbo", device=<device>)`
+- `LLMHandler().initialize(checkpoint_dir=<install_dir>/checkpoints, lm_model_path="acestep-5Hz-lm-1.7B", backend="pt", device=<device>)`
+- `device` is `"cuda"` for both CUDA and ROCm (ROCm PyTorch uses the CUDA API names).
+- `backend="pt"` avoids the vllm backend on every card.
+- Both return `(message, ok)`; if `ok` is false, print the message and exit 3.
+
+`generate_music(dit_handler, llm_handler, params, config, save_dir=<out_wav parent>/.<out_wav stem>.ace)` returns a `GenerationResult`. If `success` is false, print `error` and exit 4. Otherwise take `audios[0]["path"]`, move it to `out_wav` with `os.replace`, and remove the temp dir.
+
+`GenerationConfig(batch_size=1, use_random_seed=False, seeds=[seed], audio_format="wav")`.
+
+| `EngineRequest` | `GenerationParams` | Notes |
+|---|---|---|
+| `mode` | `task_type` | `text2music`, `cover` or `repaint` |
+| `caption` | `caption` | |
+| `lyrics` | `lyrics` | |
+| `seed` | `seed` | also `GenerationConfig.seeds=[seed]` |
+| `duration_s` | `duration` | only when not None |
+| `bpm` | `bpm` | only when not None, as int |
+| `keyscale` | `keyscale` | only when set |
+| `src_audio` | `src_audio` | required for `cover` and `repaint` |
+| `reference_audio` | `reference_audio` | optional timbre reference |
+| `audio_cover_strength` | `audio_cover_strength` | only when not None |
+| `inference_steps` | `inference_steps` | only when not None |
+| `shift` | `shift` | only when not None |
+| `repainting_start` | `repainting_start` | `repaint` only |
+| `repainting_end` | `repainting_end` | `repaint` only |
+
+## acestep.cpp backend (Vulkan and CPU)
+
+New class `AceCppBackend` in `src/melos/engine.py`, used when `install_state.json` has `engine_kind: "acestep.cpp"` or `MELOS_ENGINE=acestep.cpp`.
+
+Each render uses a temp dir beside `out_wav`. Write `r.json` there:
+
+| `EngineRequest` | `r.json` key |
+|---|---|
+| `mode` | `task_type` |
+| `caption` | `caption` |
+| `lyrics` | `lyrics` |
+| `seed` | `seed` and `lm_seed` |
+| `duration_s` | `duration` |
+| `bpm` | `bpm` |
+| `keyscale` | `keyscale` |
+| `audio_cover_strength` | `audio_cover_strength` |
+| `inference_steps` | `inference_steps` |
+| `shift` | `shift` |
+| `repainting_start` | `repainting_start` |
+| `repainting_end` | `repainting_end` |
+| always | `output_format`: `"wav16"` |
+
+`src_audio` and `reference_audio` are command-line flags, not JSON keys.
+
+- `text2music`: `ace-lm --models <install_dir>/checkpoints/gguf --request <tmp>/r.json --device <device>` writes `<tmp>/r0.json`. Then `ace-synth --models <install_dir>/checkpoints/gguf --request <tmp>/r0.json --device <device>`, plus `--ref-audio <reference_audio>` when set, writes `<tmp>/r00.wav`.
+- `cover` and `repaint`: skip `ace-lm`. `ace-synth --models <install_dir>/checkpoints/gguf --request <tmp>/r.json --src-audio <src_audio> --device <device>`, plus `--ref-audio` when set, writes `<tmp>/r0.wav`.
+- Output name rule: the request file name without `.json`, plus the index `0`, plus `.wav`.
+- Move the output to `out_wav` with `os.replace`. A non-zero exit or missing output raises `RuntimeError` with the last 20 log lines.
+- `<device>` is the name recorded at install. Never omit `--device`, because the default picks the best device and may be a software renderer.
+
+## Shared behavior
+
+- `resolve_device("auto")` returns `backend` from `install_state.json`, else `cpu`, without importing torch.
+- `--device` choices on `run`, `produce`, `tui`, `fix-word` and `cover-sweep` add `vulkan`. `VALID_BACKENDS` in `bootstrap.py` and `orchestrator.py` adds `vulkan`.
+- Ollama handoff already wraps `run_job` in `melos.vram.vram_handoff`. Backends do not unload Ollama themselves.
+- `melos doctor` fails when the engine for the recorded backend or any required file for it is missing, and adds a `gpu_compute` check. `tests/test_bootstrap.py` currently asserts `ok is True` for a missing install dir and must be updated.
+- `analyze.py` passes `model_file_dir=<install_dir>/checkpoints/separator` to `Separator` and the folder `<install_dir>/checkpoints/whisper/faster-whisper-small` as `model_size_or_path` to `WhisperModel` when they exist.
+
+## Smoke test
+
+Create a temp dir and save this as `job.json`:
+
+```json
+{
+  "schema": "melos-job/1",
+  "job_id": "smoke-001",
+  "track": "01-smoke",
+  "version": "v1",
+  "mode": "text2music",
+  "caption": "warm acoustic guitar, steady drums, clear alto lead vocal",
+  "bpm": 100,
+  "keyscale": "D minor",
+  "parts": [
+    {"id": "main", "lyrics": "[Verse]\nMorning light across the floor\nOpen windows, open door", "duration_s": 15.0}
+  ],
+  "seeds": [101]
+}
+```
+
+```sh
+melos bootstrap --cuda --json      # or --rocm, --vulkan, --cpu
+melos doctor --json
+melos run job.json --out-dir out --unload-ollama --json
+ffprobe -v error -show_entries stream=channels,sample_rate:format=duration -of json out/master.wav
+ffmpeg -hide_banner -i out/master.wav -af volumedetect -f null -
+```
+
+Pass: `out/master.wav` exists, has 2 channels, duration is at least 10 s, and `max_volume` from `volumedetect` is above -40 dB.
 
 ## Requirements
 
-- **ENG-1 (Real pins)** `src/melos/pins.json` records the real commits, Hugging Face revisions, byte sizes, and SHA-256 hashes above for both `ace-step-1.5` and `acestep.cpp`. `validate_pins` rejects the empty-file SHA-256 (`e3b0c442...`).
-- **ENG-2 (Real bootstrap)** `melos bootstrap --cuda|--rocm|--vulkan|--cpu` checks free disk (`bytes_to_fetch + 5 GB`), installs the engine, downloads missing checkpoints to `<file>.part` with `curl -fL --retry 3 -C -`, verifies SHA-256, and atomically renames them. `--from-media <path>` copies and verifies with zero network. On `cuda`/`rocm`/`cpu`, bootstrap clones `ACE-Step-1.5` at its pinned commit, creates `<install_dir>/ace-step-1.5/.venv` on Python 3.11-3.12 (via `uv`), and installs dependencies (`uv sync` with `cu128` for CUDA; `requirements-rocm-linux.txt` with `rocm6.4` for ROCm; CPU torch for CPU). On `vulkan`, bootstrap clones `acestep.cpp` with submodules and runs `./buildvulkan.sh`. Bootstrap writes `<install_dir>/config.json` (`backend`, `engine_kind`, `engine_dir`, `checkpoints_dir`) and ends with a real GPU/Vulkan smoke check.
-- **ENG-3 (Python API runner)** Add `src/melos/acestep_runner.py`, invoked by `SubprocessAceStepBackend` using `<install_dir>/ace-step-1.5/.venv/bin/python` with `ACESTEP_CHECKPOINTS_DIR=<install_dir>/checkpoints`. It loads `AceStepHandler.initialize_service(project_root, config_path, device)` and `LLMHandler.initialize(checkpoint_dir, lm_model_path, backend, device)` (`backend="pt"` on ROCm), builds `GenerationParams` and `GenerationConfig(batch_size=1, use_random_seed=False, seeds=[seed], audio_format="wav")`, calls `generate_music(..., save_dir)`, and atomically renames the WAV to `out_wav`. Supports `text2music`, `cover`, and `repaint`.
-- **ENG-4 (Vulkan backend)** Add `AceCppBackend` in `src/melos/engine.py`, selected when `config.json` records `engine_kind: "acestep.cpp"` (or `MELOS_ENGINE=acestep.cpp`). Writes `r.json` with `output_format: "wav16"`. For `text2music`, runs `ace-lm --models <gguf_dir> --request r.json` (writes `r0.json`), then `ace-synth --models <gguf_dir> --request r0.json [--ref-audio <path>] [--device Vulkan0]` (writes `<base>0.wav`). For `cover` and `repaint`, skips `ace-lm` and passes `--src-audio <path>` directly to `ace-synth`. Atomically renames `<base>0.wav` to `out_wav`. Never falls back silently to CPU or `llvmpipe`.
-- **ENG-5 (Device resolution)** `resolve_device("auto")` reads `<install_dir>/config.json` first, then probes the engine venv or Vulkan device, without requiring `torch` in the Melos venv.
-- **ENG-6 (No global HSA override)** Remove `HSA_OVERRIDE_GFX_VERSION=10.3.0` from `pins.json`. Only set `HSA_OVERRIDE_GFX_VERSION` when the user explicitly provides `MELOS_HSA_OVERRIDE_GFX_VERSION`.
-- **ENG-7 (Honest doctor)** `melos doctor` sets `ok: false` when the configured engine binary/venv or required checkpoints are missing, includes a `gpu_compute` check, and prints the exact `melos bootstrap` command in its hint.
-- **ENG-8 (Offline QA paths)** `src/melos/analyze.py` passes `<install_dir>/checkpoints/separator` as `model_file_dir` to `audio-separator` and `<install_dir>/checkpoints/whisper/faster-whisper-small` to `faster-whisper` when present, so offline QA never attempts a network download.
-- **ENG-9 (Shared Mitos TUI)** Shared GPU vitals, engine line, remedies, and log parsers live in [Mitos](https://github.com/BuboTheWise/Mitos/blob/main/docs/DESIGN.md#hardware-status). Melos deletes `src/melos/ui_gpu.py`, implements `engine_status()`, returns `AceCppLogParser` for `vulkan` and `TqdmLogParser` for `ace-step-1.5` from `log_parsers()`, and classifies engine errors with `mitos.remedies.classify_engine_error`.
-- **ENG-10 (VRAM handoff)** Unload Ollama models before every real render pass (both `SubprocessAceStepBackend` and `AceCppBackend`), restoring afterward unless disabled.
-- **ENG-11 (Verification log)** Every hardware smoke run appends one row below.
+- **ENG-1** `pins.json` carries the real commits and a `files` list equal to `docs/specs/engine-pins.json`. `validate_pins` rejects the empty-file SHA-256.
+- **ENG-2** Bootstrap installs engines and files as in [Install commands](#install-commands), supports `--from-media`, checks disk, and records `engine_kind` and `device`.
+- **ENG-3** The Python runner follows [Python runner](#python-runner-cuda-and-rocm).
+- **ENG-4** `AceCppBackend` follows [acestep.cpp backend](#acestepcpp-backend-vulkan-and-cpu).
+- **ENG-5** Device resolution and choices follow [Shared behavior](#shared-behavior).
+- **ENG-6** No `HSA_OVERRIDE_GFX_VERSION` unless `MELOS_HSA_OVERRIDE_GFX_VERSION` is set.
+- **ENG-7** Doctor fails without an installed engine.
+- **ENG-8** Analyze uses the pinned separator and whisper paths.
+- **ENG-9** Shared TUI hardware status comes from Mitos; Melos supplies `engine_status()`, parsers and error codes.
+- **ENG-10** Ollama handoff stays in `vram_handoff`.
+- **ENG-11** Each hardware smoke RUN issue appends its own row to the verification log. That one doc edit is allowed in a RUN issue.
 
 ## Verification log
 
