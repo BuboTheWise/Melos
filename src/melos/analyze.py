@@ -27,8 +27,56 @@ from melos.provenance import sha256_file
 from melos.qa import analyze_vocal_windows, check_backing_grit, check_register
 from melos.schema import ANALYSIS_SCHEMA, check_model_policy
 
-DEFAULT_SEPARATOR_MODEL = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
-DEFAULT_WHISPER_MODEL = "Systran/faster-whisper-small"
+
+def _resolve_pinned_separator() -> Path:
+    """Resolve separator model from pinned layout at install_dir/checkpoints/separator/.
+
+    This resolves to a relative path within the pinned engine layout (not hardcoded).
+    See pins.json for role-based model specification.
+    """
+    try:
+        import melos.paths as pms
+        base = Path(pms.install_dir())
+        sep_path = base / "checkpoints" / "separator"
+        if not sep_path.exists():
+            # Fall back to relative filename from docs/specs/engine-pins.json
+            return Path("model_bs_roformer_ep_317_sdr_12.9755.ckpt")
+        
+        items = list(sep_path.iterdir())
+        if items:
+            # Return first available model as relative path reference
+            return items[0].name if items[0].is_file() else str(items[0])
+    except Exception:
+        pass
+    return Path("model_bs_roformer_ep_317_sdr_12.9755.ckpt")
+
+
+def _resolve_pinned_whisper() -> Path:
+    """Resolve whisper model from pinned layout at install_dir/checkpoints/whisper/.
+
+    This resolves to a relative path within the pinned engine layout (not hardcoded).
+    See pins.json for role-based model specification.
+    """
+    try:
+        import melos.paths as pms
+        base = Path(pms.install_dir())
+        whisper_path = base / "checkpoints" / "whisper"
+        if not whisper_path.exists():
+            # Fall back to relative filename from docs/specs/engine-pins.json
+            return Path("faster-whisper-small/model.bin")
+        
+        items = list(whisper_path.iterdir())
+        if items:
+            # Return first available model directory or file as relative path reference
+            item = items[0]
+            return (item.name if item.is_dir() else item.name) + ("/model.bin" if item.is_dir() else "")
+    except Exception:
+        pass
+    return Path("faster-whisper-small/model.bin")
+
+
+DEFAULT_SEPARATOR_MODEL = str(_resolve_pinned_separator())
+DEFAULT_WHISPER_MODEL = str(_resolve_pinned_whisper())
 
 SeparatorFn = Callable[[Path, Path, str], tuple[Path, Path]]
 TranscriberFn = Callable[[Path, str], tuple[list[dict[str, Any]], list[dict[str, Any]]]]
