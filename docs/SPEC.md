@@ -136,7 +136,7 @@ A project can train an ACE-Step 1.5 LoRA on its own accepted renders and north s
 ## 3. Local rendering backends
 
 - **Engine:** ACE-Step 1.5 (turbo 2B; XL 4B optional on 24 GB), pinned to a known commit with checkpoint SHA-256 pins.
-- **Backends:** NVIDIA CUDA, AMD ROCm, and a CPU fallback. Stages run sequentially on memory-constrained devices, unloading one model before loading the next.
+- **Backends:** NVIDIA CUDA and discrete AMD ROCm (ACE-Step 1.5 in an isolated Python venv), Vulkan via `acestep.cpp` (BC-250 16 GB unified-memory APUs and Intel Arc/Xe GPUs), and a CPU fallback. Stages run sequentially on memory-constrained devices, unloading Ollama and prior models before loading the next. See `docs/specs/engine-install.md`.
 - **Stem separation:** BS-RoFormer, Mel-RoFormer, or MDX through `audio-separator`.
 - **Optional local services:** a local REST server with an async queue for parallel workers; an optional local DAW pass for stem mixing, recorded in provenance.
 - **Zero mandatory cloud APIs.** After bootstrap, runs work offline (`HF_HUB_OFFLINE=1`).
@@ -151,7 +151,7 @@ A project can train an ACE-Step 1.5 LoRA on its own accepted renders and north s
 
 ### 3.2 Bootstrap and doctor (planned)
 
-- `melos bootstrap --cuda | --rocm | --cpu` installs pinned engines and models idempotently, verifies checkpoint hashes, pre-fetches QA models for offline use, and never writes hostnames, usernames, or home paths into a repository.
+- `melos bootstrap --cuda | --rocm | --vulkan | --cpu` installs pinned engines and models idempotently, verifies checkpoint hashes, pre-fetches QA models for offline use, and never writes hostnames, usernames, or home paths into a repository.
 - `melos doctor` is a read-only preflight of Python, `ffmpeg`, engine checkout and pins, torch backend, memory, disk, VRAM, QA dependencies, and offline flags, with a JSON mode for automation.
 
 ## 4. Automated QA and critic gate
@@ -398,12 +398,3 @@ The `phrasing_punch` gate is optional and profile-driven. It is skipped unless t
 - Voiced duty: voiced frames divided by frames between the first and last active vocal frame. Above `qa.max_voiced_duty` fails with `VOCAL_TOO_CONTINUOUS`.
 - Median phrase length: a phrase is a run of voiced frames, bridging unvoiced gaps up to 0.15 s and ignoring runs under 0.2 s. Above `qa.max_median_phrase_s` fails with `PHRASE_TOO_LONG`.
 - Within-phrase pitch span: median over phrases of p90 minus p10 of pitch, in semitones relative to the phrase median. Above `qa.max_within_phrase_semitones` fails with `MELODY_TOO_BOUNCY`.
-- Backing percussive-to-harmonic ratio: energy ratio after median-filter harmonic/percussive separation of the backing stem (or mix minus vocal, or the mix). Below `qa.min_backing_percussive_ratio` fails with `BACKING_NOT_PERCUSSIVE`.
-
-`melos produce` maps these codes to caption remediations: `shorten_lyric_lines_and_add_rests`, `flatten_delivery_caption`, and `punch_backing_caption`, each followed by the next seed. Hints tell the agent to shorten lyric lines to 4-7 words, add instrumental rests, and tighten the caption toward dry staccato drums and flat deadpan delivery.
-
-The `electro-industrial-sharp` starter style (120 BPM, E minor) sets `max_voiced_duty` 0.72, `max_median_phrase_s` 2.2, `max_within_phrase_semitones` 2.5, and `min_backing_percussive_ratio` 0.28. Its baselines also target short clipped phrases of about 1.0-2.2 s, about 3 words per bar (4-7 words per line), and a backing sub-bass share below 100 Hz under 0.50.
-
-## 18. Terminal UI
-
-The planned `melos tui` is specified in [tui-spec.md](tui-spec.md). It uses the shared `ui-state/1` and `ui-event/1` contracts, also used by Opsis, on top of the existing CLI verbs and manifests. Textual is an optional `tui` extra. Future web or desktop UIs use the same read/write boundary.

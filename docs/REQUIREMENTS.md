@@ -32,7 +32,7 @@ Status: **requirements stub**. Each requirement is written so it can be checked 
 | ID | Requirement | Check |
 |---|---|---|
 | HW-1 | NVIDIA CUDA is supported. | Bootstrap and doctor pass on a CUDA host. |
-| HW-2 | AMD ROCm is supported, including unified-memory APUs of about 16 GB, with sequential stages. | A full render completes within the memory ceiling. |
+| HW-2 | Discrete AMD GPUs (ROCm) and 16 GB unified-memory APUs such as BC-250 plus Intel Arc/Xe GPUs (Vulkan via `acestep.cpp`) are supported with sequential stages and Ollama VRAM handoff (`docs/specs/engine-install.md`). | A full render completes within the memory ceiling. |
 | HW-3 | A CPU fallback works for rendering, separation, and QA. | A full render completes on a CPU-only host. |
 | HW-4 | Linux is the primary platform. | Install and test on the supported Linux distributions. |
 | HW-5 | Melos can be installed as an optional empowerment module for Project Pithos, with its model checkpoints carried on the swappable `PITHOS-MODELS` USB partition, without bloating the default 64 GB Pithos images. | Default images are unchanged in size when Melos is not selected; an offline install from `PITHOS-MODELS` succeeds. |
