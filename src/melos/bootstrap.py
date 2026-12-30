@@ -563,6 +563,7 @@ def bootstrap(
     verify_only: bool = False,
     prefetch_qa: bool = True,
     pins: dict[str, Any] | None = None,
+    runner: InstallRunner | None = None,
 ) -> dict[str, Any]:
     """Run idempotent Melos engine & checkpoint bootstrap.
 
@@ -683,6 +684,22 @@ def bootstrap(
                 ],
             }
 
+    # ENG-2/3: online install path (clone → env → download) unless files come
+    # from local media. The runner is injectable so tests substitute a fake.
+    online_report: dict[str, Any] | None = None
+    if from_media is None:
+        try:
+            online_report = _install_online(
+                root, backend, pin_data, runner if runner is not None else InstallRunner()
+            )
+        except (InstallStepError, DiskSpaceError) as exc:
+            return {
+                "ok": False,
+                "backend": backend,
+                "install_dir": sanitize_display_path(root),
+                "errors": [str(exc)],
+            }
+
     vrep = verify_checkpoints(root, pin_data)
 
     # Record clean, OPSEC-safe install state inside install_dir (never inside repo)
@@ -690,6 +707,9 @@ def bootstrap(
         "schema": "melos-install-state/1",
         "backend": backend,
         "engine": {"name": engine["name"], "commit": engine["commit"]},
+        "engine_kind": engine_kind_for(backend),
+        "engine_family": engine_family_for(backend),
+        "device": device_for(backend),
         "offline_ready": bool(vrep["ok"]),
         "verified_checkpoints": [v["filename"] for v in vrep["verified"]],
     }
@@ -703,12 +723,17 @@ def bootstrap(
         "backend": backend,
         "install_dir": sanitize_display_path(root),
         "engine": {"name": engine["name"], "commit": engine["commit"]},
+        "engine_kind": engine_kind_for(backend),
+        "engine_family": engine_family_for(backend),
+        "device": device_for(backend),
         "plan": plan,
         "verification": vrep,
         "offline_ready": bool(vrep["ok"]),
     }
     if media_report is not None:
         result["media_sync"] = media_report
+    if online_report is not None:
+        result["install"] = online_report
     if not vrep["ok"]:
         errs: list[str] = []
         for m in vrep["mismatched"]:

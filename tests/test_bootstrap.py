@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 
 from melos.bootstrap import (
+    DiskSpaceError,
+    InstallRunner,
     bootstrap,
     load_pins,
     validate_pins,
@@ -145,9 +147,135 @@ def test_cli_bootstrap_dry_run_and_xpu_no_home_paths(tmp_path: Path, capsys) -> 
         assert data["engine"]["name"] == "ace-step-1.5"
         assert data["offline_ready_env"]["HF_HUB_OFFLINE"] == "1"
 
-    # doctor reports engine_pin cleanly
+    # doctor reports engine_pin cleanly; ENG-7: FAIL is expected when no engine is installed
     doc = run_doctor(install_dir=tmp_path / "nonexistent")
-    assert doc["ok"] is True
+    assert doc["ok"] is False
+    assert doc["engine_pin"]["engine_present"] is False
     assert doc["engine_pin"]["engine_name"] == "ace-step-1.5"
+    assert doc["engine_pin"]["pinned_commit"] == "2e59c9d00d62c86ddb3d3b779203a20663f001f7"
     assert doc["engine_pin"]["pins_policy_ok"] is True
     assert doc["engine_pin"]["checkpoints_ok"] is False
+
+
+# ---------------------------------------------------------------------------
+# ENG-2/3: online install path (--cuda) via the injectable InstallRunner seam
+# ---------------------------------------------------------------------------
+
+
+class FakeRunner(InstallRunner):
+    """Mock runner: no git/uv/curl. Downloads are served from a staged media dir
+    so checkpoint SHA-256s match the pins and verification passes."""
+
+    def __init__(self, media_dir: Path):
+        super().__init__()
+        self.media_dir = media_dir
+        self.files = {
+            p.name: p.read_bytes()
+            for p in (media_dir / "checkpoints").rglob("*")
+            if p.is_file()
+        }
+        self.calls: list[tuple] = []
+
+    def check_disk(self, root: Path, needed_bytes: int) -> None:
+        self.calls.append(("check_disk", needed_bytes))
+
+    def ensure_uv(self) -> bool:
+        self.calls.append(("ensure_uv",))
+        return False
+
+    def clone_engine(self, repo: str, commit: str, dest: Path) -> bool:
+        self.calls.append(("clone_engine", repo, commit))
+        (dest / ".git").mkdir(parents=True, exist_ok=True)
+        return True
+
+    def sync_engine_env(self, engine_dir: Path, backend: str) -> None:
+        self.calls.append(("sync_engine_env", backend))
+
+    def build_cpp_engine(self, dest: Path, backend: str) -> None:
+        self.calls.append(("build_cpp_engine", backend))
+
+    def download_file(
+        self, url: str, dest: Path, sha256: str, expected_bytes: int | None
+    ) -> bool:
+        self.calls.append(("download_file", dest.name))
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        content = self.files.get(dest.name, b"unexpected-download")
+        dest.write_bytes(content)
+        return True
+
+
+def test_cuda_online_install_layout_and_state(tmp_path: Path) -> None:
+    """ENG-2/3: `bootstrap --cuda` performs clone/env/download (mocked) and the
+    install layout + recorded state match docs/specs/engine-install.md."""
+    media = tmp_path / "media"
+    pins = _make_custom_pins(media)
+    install = tmp_path / "install"
+    runner = FakeRunner(media)
+
+    res = bootstrap("cuda", install, pins=pins, runner=runner)
+
+    assert res["ok"] is True
+    # Install layout: <install>/ace-step-1.5/ + <install>/checkpoints/
+    assert (install / "ace-step-1.5").is_dir()
+    assert (install / "checkpoints").is_dir()
+    for c in pins["checkpoints"]:
+        f = install / "checkpoints" / c["filename"]
+        assert f.is_file(), f"missing {c['filename']}"
+        assert sha256_file(f) == c["sha256"]
+
+    # Recorded engine identity (spec: engine_kind = engine name; python family)
+    assert res["engine_kind"] == "ace-step-1.5"
+    assert res["engine_family"] == "python"
+    assert res["device"] == "cuda"
+
+    # Every step of the CUDA path was exercised
+    steps = [c[0] for c in runner.calls]
+    assert "check_disk" in steps
+    assert "clone_engine" in steps
+    assert "sync_engine_env" in steps
+    assert any(c[0] == "sync_engine_env" and c[1] == "cuda" for c in runner.calls)
+    assert res["install"]["cloned"] is True
+    assert res["install"]["engine_dir"] and not res["install"]["engine_dir"].startswith("/")
+
+    state = json.loads((install / "install_state.json").read_text(encoding="utf-8"))
+    assert state["backend"] == "cuda"
+    assert state["engine_kind"] == "ace-step-1.5"
+    assert state["engine_family"] == "python"
+    assert state["device"] == "cuda"
+    assert state["offline_ready"] is True
+    assert len(state["verified_checkpoints"]) == len(pins["checkpoints"])
+
+
+def test_online_install_disk_space_fail_closed(tmp_path: Path) -> None:
+    """ENG-2: insufficient disk space stops the install, reporting both numbers."""
+
+    class TightDisk(FakeRunner):
+        def check_disk(self, root: Path, needed_bytes: int) -> None:
+            raise DiskSpaceError(needed_bytes=needed_bytes, free_bytes=1)
+
+    media = tmp_path / "media"
+    pins = _make_custom_pins(media)
+    res = bootstrap("cuda", tmp_path / "install", pins=pins, runner=TightDisk(media))
+    assert res["ok"] is False
+    assert any("Insufficient disk space" in e for e in res["errors"])
+    assert not (tmp_path / "install" / "checkpoints").exists() or not any(
+        (tmp_path / "install" / "checkpoints").rglob("*.safetensors")
+    )
+
+
+def test_online_install_bad_download_hash_fails_closed(tmp_path: Path) -> None:
+    """ENG-2: a download whose SHA-256 misses the pin fails closed, naming the file."""
+
+    class BadDownload(FakeRunner):
+        def download_file(
+            self, url: str, dest: Path, sha256: str, expected_bytes: int | None
+        ) -> bool:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(b"wrong-bytes")
+            return True
+
+    media = tmp_path / "media"
+    pins = _make_custom_pins(media)
+    res = bootstrap("cuda", tmp_path / "install", pins=pins, runner=BadDownload(media))
+    assert res["ok"] is False
+    assert any("SHA-256 mismatch" in e for e in res["errors"])
