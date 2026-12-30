@@ -107,7 +107,11 @@ def check_reference_audio_warnings(reference_audio: Path | None) -> list[str]:
 
 
 class SubprocessAceStepBackend:
-    """Invokes an externally bootstrapped ACE-Step 1.5 checkout via subprocess."""
+    """Invokes an externally bootstrapped ACE-Step 1.5 checkout via subprocess (ENG-3).
+
+    Runs <install_dir>/ace-step-1.5/.venv/bin/python to invoke acestep_runner.py,
+    which maps EngineRequest fields to the real AceStep API's GenerationParams/GenerationConfig.
+    """
 
     def __init__(
         self,
@@ -148,17 +152,16 @@ class SubprocessAceStepBackend:
 
         payload: dict[str, Any] = {
             "task_type": request.mode,
-            "prompt": request.caption,
+            "caption": request.caption,
             "lyrics": request.lyrics,
             "seed": request.seed,
             "output_path": str(request.out_wav),
-            "device": device,
         }
         if request.duration_s is not None:
             payload["audio_duration"] = request.duration_s
         if request.bpm is not None:
             payload["bpm"] = request.bpm
-        if request.keyscale:
+        if request.keyscale is not None:
             payload["keyscale"] = request.keyscale
         if request.src_audio is not None:
             payload["src_audio"] = str(request.src_audio)
@@ -175,19 +178,23 @@ class SubprocessAceStepBackend:
         if request.repainting_end is not None:
             payload["repainting_end"] = request.repainting_end
 
-        req_json = request.out_wav.with_suffix(".engine_req.json")
-        req_json.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        # Use the ACE-Step 1.5 Python runner that imports from acestep.* modules
+        # and invokes AceStepHandler.generate_music() (ENG-3)
+        runner_path = self.install_dir / "ace-step-1.5" / ".venv" / "bin" / "python"
 
-        cli_script = eng_dir / "acestep" / "cli.py"
-        if cli_script.is_file():
-            cmd = [self.python_executable, str(cli_script), "--config", str(req_json)]
-        else:
-            cmd = [self.python_executable, "-m", "acestep", "--config", str(req_json)]
+        if not runner_path.exists():
+            # Fallback: try the engine venv from env var or default install dir
+            runner_path = eng_dir / ".venv" / "bin" / "python"
 
+        request_json = request.out_wav.with_suffix(".engine_req.json")
+        request_json.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+        cmd = [str(runner_path), "-m", "melos.acestep_runner", "--request", str(request_json)]
         env = dict(os.environ)
+        env.setdefault("MELOS_ACESTEP_DIR", str(eng_dir))  # Pass install dir to runner for AceStepHandler init
         env.setdefault("HF_HUB_OFFLINE", "1")
         subprocess.run(cmd, cwd=str(eng_dir), env=env, check=True)
-        req_json.unlink(missing_ok=True)
+        request_json.unlink(missing_ok=True)
 
         if not request.out_wav.is_file():
             raise RuntimeError(
