@@ -64,7 +64,7 @@ git -C <install_dir>/ace-step-1.5 checkout 2e59c9d00d62c86ddb3d3b779203a20663f00
 cd <install_dir>/ace-step-1.5 && uv sync
 ```
 
-`uv sync` installs torch 2.10.0+cu128 on Linux x86_64 from `pyproject.toml`. If `uv` is missing, install it first with `python3 -m pip install uv` into the Melos venv.
+`uv sync` installs torch 2.10.0+cu128 on Linux x86_64 from `pyproject.toml`. If `uv` is missing, install it first with `<melos python> -m pip install uv`.
 
 ### `--rocm`
 
@@ -77,10 +77,10 @@ cd <install_dir>/ace-step-1.5
 uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python torch torchaudio torchvision --index-url https://download.pytorch.org/whl/rocm6.4
 uv pip install --python .venv/bin/python -r requirements-rocm-linux.txt
-uv pip install --python .venv/bin/python -e .
+uv pip install --python .venv/bin/python --no-deps -e .
 ```
 
-Do not set `HSA_OVERRIDE_GFX_VERSION`. Upstream's ROCm start script defaults it to `11.0.0`, which is wrong for other cards. Melos sets it only when `MELOS_HSA_OVERRIDE_GFX_VERSION` is set.
+`--no-deps` keeps `pyproject.toml` from replacing the ROCm build with its pinned CUDA torch. Do not set `HSA_OVERRIDE_GFX_VERSION`. Upstream's ROCm start script defaults it to `11.0.0`, which is wrong for other cards. Melos sets it only when `MELOS_HSA_OVERRIDE_GFX_VERSION` is set.
 
 ### `--vulkan` and `--cpu`
 
