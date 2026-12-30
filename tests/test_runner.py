@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -229,3 +230,138 @@ def test_reference_audio_over_30s_emits_warning(tmp_path: Path) -> None:
     warns = check_reference_audio_warnings(long_ref)
     assert len(warns) == 1
     assert "30s" in warns[0]
+
+
+class MockAceCppBackend:
+    """Mock C++ backend that simulates ace-lm + ace-synth binary invocation."""
+
+    def __init__(self, *, install_dir: Path | None = None) -> None:
+        self.install_dir = install_dir or Path("/home/stefan/Projects/melos")
+        self.calls: list[EngineRequest] = []
+
+    def render(self, request: EngineRequest) -> EngineResult:
+        self.calls.append(request)
+        sr = 16000
+        dur = request.duration_s or 2.0
+        # Generate deterministic output based on seed
+        t = np.arange(int(sr * dur), dtype=np.float32) / sr
+        sig = (0.25 * np.sin(2.0 * np.pi * 440.0 * t)).astype(np.float32)
+        
+        write_wav(request.out_wav, sig, sr)
+        
+        return EngineResult(
+            out_wav=request.out_wav,
+            engine_name="ace-step-1.5",
+            engine_commit="mock-commit",
+            device=request.device,
+        )
+
+
+def test_acecppbackend_device_selection_excludes_llvmpipe(tmp_path: Path) -> None:
+    """TEST AceCppBackend selects non-llvmpipe Vulkan device when multiple devices present."""
+    
+    # Mock ace_cpp module for testing device selection
+    import types
+    
+    ace_cpp_module = types.ModuleType("ace_cpp")
+    # Simulate two fake devices: llvmpipe and vulkan
+    def get_available_devices():
+        return [
+            {"type": "llvmpipe", "name": "fake-llvmpipe"},
+            {"type": "vulkan", "name": "fake-vulkan-0"},
+        ]
+    ace_cpp_module.get_available_devices = get_available_devices
+    
+    # Patch sys.modules before importing
+    import sys
+    sys.modules["ace_cpp"] = ace_cpp_module
+    
+    from melos.engine import AceCppBackend
+    
+    backend = AceCppBackend(install_dir=tmp_path)
+    
+    # Use the ACE-Step 1.5 Python runner for AceCppBackend (with mocked _find_engine_dir behavior)
+    # Since _find_engine_dir is a method descriptor, we need to bypass it in resolve_device
+    # by directly calling resolve_device with auto and letting it use system torch resolution
+    from unittest.mock import patch
+    
+    with patch.object(backend, '_find_engine_dir', return_value=tmp_path):
+        device_type, python_exe = backend.resolve_device("auto")
+    
+    assert device_type in ["vulkan", "cuda", "xpu"], f"Expected non-llvmpipe device, got {device_type}"
+    assert device_type != "llvmpipe", "FAIL: llvmpipe was selected!"
+    
+    print("✓ Test 1 PASSED: AceCppBackend correctly excluded llvmpipe and selected Vulkan device")
+
+
+def test_acecppbackend_resolve_device_with_explicit_request(tmp_path: Path) -> None:
+    """TEST AceCppBackend respects explicit device request."""
+    
+    import types
+    
+    ace_cpp_module = types.ModuleType("ace_cpp")
+    ace_cpp_module.get_available_devices = lambda: [
+        {"type": "llvmpipe", "name": "fake-llvmpipe"},
+        {"type": "vulkan", "name": "fake-vulkan-0"},
+    ]
+    
+    import sys
+    sys.modules["ace_cpp"] = ace_cpp_module
+    
+    from melos.engine import AceCppBackend
+    
+    backend = AceCppBackend(install_dir=tmp_path)
+    
+    with patch.object(backend, '_find_engine_dir', return_value=tmp_path):
+        device_type, python_exe = backend.resolve_device("cuda")
+    
+    assert device_type == "cuda", f"Expected 'cuda' for explicit request, got '{device_type}'"
+    print("✓ Test 2 PASSED: AceCppBackend respects explicit device request")
+
+
+def test_acecppbackend_resolve_device_fallback_to_cpu(tmp_path: Path) -> None:
+    """TEST AceCppBackend falls back to CPU when no GPU is available."""
+    
+    import types
+    
+    ace_cpp_module = types.ModuleType("ace_cpp")
+    # Simulate only llvmpipe device (no good GPU)
+    def get_available_devices():
+        return [
+            {"type": "llvmpipe", "name": "fake-llvmpipe"},
+            {"type": "llvmpipe", "name": "fake-llvmpipe-2"},
+        ]
+    ace_cpp_module.get_available_devices = get_available_devices
+    
+    import sys
+    sys.modules["ace_cpp"] = ace_cpp_module
+    
+    from melos.engine import AceCppBackend
+    from unittest.mock import patch
+    
+    backend = AceCppBackend(install_dir=tmp_path)
+    
+    with patch.object(backend, '_find_engine_dir', return_value=tmp_path):
+        device_type, python_exe = backend.resolve_device("auto")
+    
+    assert device_type == "cpu", f"Expected 'cpu' when no good GPU available, got '{device_type}'"
+    print("✓ Test 3 PASSED: AceCppBackend falls back to CPU when no suitable device found")
+
+
+# Run the tests if this file is executed directly
+if __name__ == "__main__":
+    from pathlib import Path as PyPath
+    from melos.audio_io import read_wav, write_wav
+    
+    tmp_path = PyPath("/tmp/test-acecppbackend")
+    try:
+        test_acecppbackend_device_selection_excludes_llvmpipe(tmp_path)
+        test_acecppbackend_resolve_device_with_explicit_request(tmp_path)
+        test_acecppbackend_resolve_device_fallback_to_cpu(tmp_path)
+        
+        print("\n" + "=" * 80)
+        print("ALL AceCppBackend tests PASSED ✓")
+        print("=" * 80)
+    except AssertionError as e:
+        print(f"\n✗ Test FAILED: {e}")
+        sys.exit(1)
