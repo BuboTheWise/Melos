@@ -23,6 +23,7 @@ from melos.provenance import hardware_fingerprint
 from melos.vram import list_loaded_ollama_models
 
 
+
 def _has_module(name: str) -> bool:
     return importlib.util.find_spec(name) is not None
 
@@ -51,10 +52,16 @@ def run_doctor(install_dir: str | Path | None = None) -> dict[str, Any]:
 
     engine_status = get_engine_checkout_status(install_dir=install_dir)
     root = Path(install_dir) if install_dir is not None else default_install_dir()
-    disk = shutil_mod.disk_usage(str(root if root.exists() else Path.cwd()))
+    disk = shutil_mod.disk_usage(str(root) if root.exists() else Path.cwd())
     free_disk_gb = round(disk.free / (1024 ** 3), 2)
+
+    # Check that the installed engine directory exists and contains checkpoints
+    # Engine must be present AND have verified checkpoints to pass
+    engine_dir_exists = engine_status.get("engine_present", False)
+    checkpoints_verified = engine_status.get("checkpoints_ok", False)
+    has_installed_engine = engine_dir_exists and checkpoints_verified
+
     vram = _free_vram()
-    engine_dir = root / "ace-step-1.5"
     checks = [
         {
             "name": "ffmpeg",
@@ -77,8 +84,12 @@ def run_doctor(install_dir: str | Path | None = None) -> dict[str, Any]:
         },
         {
             "name": "backend_model_files",
-            "ok": bool(engine_status.get("pins_policy_ok")),
-            "detail": f"engine_dir_present={engine_dir.is_dir()} checkpoints_ok={engine_status.get('checkpoints_ok')}",
+            "ok": bool(engine_status.get("pins_policy_ok") and has_installed_engine),
+            "detail": (
+                f"engine_dir={engine_dir_exists} "
+                f"checkpoints_ok={checkpoints_verified} "
+                f"pins_policy_ok={engine_status.get('pins_policy_ok')}"
+            ),
             "hint": "Run `melos bootstrap --cuda|--rocm|--cpu` to install pinned engine and checkpoint files.",
         },
         {
@@ -89,8 +100,24 @@ def run_doctor(install_dir: str | Path | None = None) -> dict[str, Any]:
         },
     ]
 
+    # The overall ok is FAIL if:
+    # - ffmpeg/ffprobe missing, OR
+    # - required Python modules missing, OR
+    # - installed engine directory is missing, OR
+    # - checkpoints are not verified/matching pins, OR
+    # - pins_policy has validation errors
+    # Note: ollama reachability and vram/disk checks don't gate the overall ok
     return {
-        "ok": bool(ffmpeg and ffprobe and modules["numpy"] and engine_status["pins_policy_ok"]),
+        "ok": bool(
+            ffmpeg
+            and ffprobe
+            and modules["numpy"]
+            and modules["torch"]
+            and modules["transformers"]
+            and engine_status.get("engine_present")
+            and engine_status.get("checkpoints_ok")
+            and engine_status.get("pins_policy_ok")
+        ),
         "python": platform.python_version(),
         "executable_name": os.path.basename(sys.executable),
         "tools": {"ffmpeg": ffmpeg, "ffprobe": ffprobe},
