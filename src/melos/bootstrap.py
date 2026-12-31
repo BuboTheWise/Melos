@@ -22,7 +22,7 @@ from melos.provenance import sha256_file
 from melos.schema import check_model_policy
 
 PINS_SCHEMA = "melos-pins/1"
-VALID_BACKENDS = frozenset({"cuda", "rocm", "xpu", "cpu"})
+VALID_BACKENDS = frozenset({"cuda", "rocm", "xpu", "cpu", "vulkan"})
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
 # SHA-256 of the empty file — a pin carrying it is a placeholder, not a hash.
@@ -313,6 +313,22 @@ PYTHON_ENGINE_BACKENDS = frozenset({"cuda", "rocm", "xpu"})
 #: margin (spec §Install → Disk). 5 GiB.
 DISK_MARGIN_BYTES = 5 * 1024 * 1024 * 1024
 
+#: C++ engine build prerequisites per backend (spec §--vulkan/--cpu).
+#: ``programs`` are checked on PATH; ``libraries`` map a shared-object name to
+#: the package that provides it. ``packages`` are named in the failure message.
+CPP_PREREQS: dict[str, dict[str, Any]] = {
+    "vulkan": {
+        "programs": ["git", "cmake", "make", "glslc"],
+        "libraries": {"libvulkan.so.1": "vulkan-icd-loader"},
+        "packages": ["shaderc", "vulkan-icd-loader", "vulkan-headers"],
+    },
+    "cpu": {
+        "programs": ["git", "cmake", "make"],
+        "libraries": {"libopenblas.so.0": "openblas"},
+        "packages": ["openblas"],
+    },
+}
+
 
 class InstallStepError(RuntimeError):
     """An install step (clone / env / download) failed validation or execution."""
@@ -349,6 +365,27 @@ def device_for(backend: str) -> str:
         return "cuda"
     if backend == "cpu":
         return "CPU"
+    return "Vulkan0"
+
+
+# ``vulkaninfo --summary`` lists one ``deviceName=...`` per GPU, e.g.
+#   deviceName=llvmpipe (LLVM 19.1, Mesa 24.0.0-...)
+#   deviceName=Radeon(TM) Graphics
+_VULKAN_DEVICE_NAME_RE = re.compile(r"deviceName\s*=\s*(\S.*?)\s*$", re.MULTILINE)
+
+
+def select_vulkan_device(runner: InstallRunner) -> str:
+    """Pick the first non-llvmpipe Vulkan device (spec §--vulkan).
+
+    Uses ``vulkaninfo --summary`` when available and maps listing order to
+    ``Vulkan0``, ``Vulkan1``, ...; falls back to ``Vulkan0`` when ``vulkaninfo``
+    is missing or no usable device is listed.
+    """
+    out = runner.vulkaninfo_summary()
+    if out:
+        for i, name in enumerate(_VULKAN_DEVICE_NAME_RE.findall(out)):
+            if "llvmpipe" not in name:
+                return f"Vulkan{i}"
     return "Vulkan0"
 
 
@@ -413,16 +450,29 @@ class InstallRunner:
         subprocess.run([self.melos_python, "-m", "pip", "install", "uv"], check=True)
         return True
 
-    def clone_engine(self, repo: str, commit: str, dest: Path) -> bool:
+    def clone_engine(
+        self, repo: str, commit: str, dest: Path, submodules: bool = False
+    ) -> bool:
         """Clone ``repo`` at ``commit`` into ``dest`` (idempotent). Returns
         ``True`` if a fresh clone happened, ``False`` if it fetched+re-checked-out
-        an existing checkout."""
+        an existing checkout. ``submodules=True`` clones with
+        ``--recurse-submodules`` and re-syncs them after checkout (acestep.cpp
+        ships ggml in a submodule — spec §--vulkan/--cpu)."""
         if (dest / ".git").is_dir():
             subprocess.run(["git", "-C", str(dest), "fetch"], check=True)
             subprocess.run(["git", "-C", str(dest), "checkout", commit], check=True)
+            if submodules:
+                subprocess.run(
+                    ["git", "-C", str(dest), "submodule", "update", "--init", "--recursive"],
+                    check=True,
+                )
             return False
         dest.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "clone", repo, str(dest)], check=True)
+        clone_args = ["git", "clone"]
+        if submodules:
+            clone_args.append("--recurse-submodules")
+        clone_args += [repo, str(dest)]
+        subprocess.run(clone_args, check=True)
         subprocess.run(["git", "-C", str(dest), "checkout", commit], check=True)
         return True
 
@@ -461,11 +511,70 @@ class InstallRunner:
             # cuda / xpu: `uv sync` resolves torch 2.10.0+cu128 from pyproject.toml
             subprocess.run(["uv", "sync"], cwd=str(engine_dir), check=True)
 
+    # -- C++ engine build (acestep.cpp: vulkan / cpu, ENG-2/4) ---------------
+
+    @staticmethod
+    def build_env() -> dict[str, str]:
+        """Environment for the C++ engine build (ENG-2/4).
+
+        ``HSA_OVERRIDE_GFX_VERSION`` is never part of the build environment:
+        it is a ROCm runtime variable and must not leak into the vulkan/cpu
+        compile (spec §--vulkan/--cpu: "no HSA env").
+        """
+        return {k: v for k, v in os.environ.items() if k != "HSA_OVERRIDE_GFX_VERSION"}
+
+    @staticmethod
+    def _library_missing(name: str) -> bool:
+        import ctypes
+
+        try:
+            ctypes.CDLL(name)
+        except OSError:
+            return True
+        return False
+
+    def ensure_build_prereqs(self, backend: str) -> None:
+        """Fail closed, naming the missing programs and packages (spec §--vulkan/--cpu)."""
+        req = CPP_PREREQS.get(backend)
+        if req is None:
+            raise InstallStepError(f"No C++ build prerequisites defined for backend '{backend}'")
+        missing = [p for p in req["programs"] if shutil.which(p) is None]
+        if not (shutil.which("gcc") or shutil.which("clang")):
+            missing.append("a C++17 compiler (gcc or clang)")
+        missing += [
+            f"{lib} (package {pkg})"
+            for lib, pkg in req["libraries"].items()
+            if self._library_missing(lib)
+        ]
+        if missing:
+            raise InstallStepError(
+                "Missing build prerequisites for "
+                f"{backend}: " + ", ".join(missing)
+                + f". Install: {' '.join(req['packages'])}"
+            )
+
     def build_cpp_engine(self, dest: Path, backend: str) -> None:
-        """Build the C++ engine (vulkan/cpu) — routed through the same seam; the
-        build itself is ENG-4/5's territory."""
+        """Build the pinned acestep.cpp checkout (``./buildvulkan.sh`` or ``./buildcpu.sh``).
+
+        Runs the upstream build script inside the checkout (spec: ``cd
+        <install_dir>/acestep.cpp && ./buildvulkan.sh``), then verifies the
+        required ``build/ace-lm`` and ``build/ace-synth`` binaries exist; a
+        build that does not produce them fails closed.
+        """
+        self.ensure_build_prereqs(backend)
         script = "buildcpu.sh" if backend == "cpu" else "buildvulkan.sh"
-        subprocess.run([script], cwd=str(dest), check=True)
+        subprocess.run([f"./{script}"], cwd=str(dest), check=True, env=self.build_env())
+
+    def vulkaninfo_summary(self) -> str | None:
+        """``vulkaninfo --summary`` output, or ``None`` when unavailable (ENG-2/4)."""
+        if shutil.which("vulkaninfo") is None:
+            return None
+        proc = subprocess.run(
+            ["vulkaninfo", "--summary"], capture_output=True, text=True
+        )
+        if proc.returncode != 0:
+            return None
+        return proc.stdout
 
     def download_file(
         self, url: str, dest: Path, sha256: str, expected_bytes: int | None
@@ -550,8 +659,22 @@ def _install_online(
         cpp = pin_data.get("cpp_engine") or {}
         eng_dir = root / "acestep.cpp"
         report["engine_dir"] = sanitize_display_path(eng_dir)
-        report["cloned"] = runner.clone_engine(cpp.get("repo", ""), cpp.get("commit", ""), eng_dir)
+        # acestep.cpp ships ggml as a submodule (spec §--vulkan/--cpu)
+        report["cloned"] = runner.clone_engine(
+            cpp.get("repo", ""), cpp.get("commit", ""), eng_dir, submodules=True
+        )
         runner.build_cpp_engine(eng_dir, backend)
+        missing_bins = [
+            b for b in ("ace-lm", "ace-synth") if not (eng_dir / "build" / b).is_file()
+        ]
+        if missing_bins:
+            raise InstallStepError(
+                f"C++ engine build for {backend} did not produce "
+                + ", ".join(f"build/{b}" for b in missing_bins)
+            )
+        if backend == "vulkan":
+            # Pick the first non-llvmpipe device; fall back to Vulkan0 (ENG-2/4)
+            report["device"] = select_vulkan_device(runner)
     report["env_synced"] = True
 
     for item in files:
@@ -710,6 +833,10 @@ def bootstrap(
 
     vrep = verify_checkpoints(root, pin_data)
 
+    # ENG-2/4: vulkan records the device actually selected via vulkaninfo;
+    # other backends keep their static mapping.
+    selected_device = (online_report or {}).get("device") or device_for(backend)
+
     # Record clean, OPSEC-safe install state inside install_dir (never inside repo)
     state = {
         "schema": "melos-install-state/1",
@@ -717,7 +844,7 @@ def bootstrap(
         "engine": {"name": engine["name"], "commit": engine["commit"]},
         "engine_kind": engine_kind_for(backend),
         "engine_family": engine_family_for(backend),
-        "device": device_for(backend),
+        "device": selected_device,
         "offline_ready": bool(vrep["ok"]),
         "verified_checkpoints": [v["filename"] for v in vrep["verified"]],
     }
@@ -733,7 +860,7 @@ def bootstrap(
         "engine": {"name": engine["name"], "commit": engine["commit"]},
         "engine_kind": engine_kind_for(backend),
         "engine_family": engine_family_for(backend),
-        "device": device_for(backend),
+        "device": selected_device,
         "plan": plan,
         "verification": vrep,
         "offline_ready": bool(vrep["ok"]),

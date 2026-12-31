@@ -42,6 +42,11 @@
         "torchaudio"
       ],
       "env": {}
+    },
+    "vulkan": {
+      "index_url": "",
+      "packages": [],
+      "env": {}
     }
   },
   "checkpoints": [

@@ -127,7 +127,7 @@ def test_from_media_rejects_corrupted_source_file(tmp_path: Path) -> None:
 
 
 def test_cli_bootstrap_dry_run_and_xpu_no_home_paths(tmp_path: Path, capsys) -> None:
-    for flag, expected_backend in (("--cpu", "cpu"), ("--xpu", "xpu"), ("--cuda", "cuda"), ("--rocm", "rocm")):
+    for flag, expected_backend in (("--cpu", "cpu"), ("--xpu", "xpu"), ("--cuda", "cuda"), ("--rocm", "rocm"), ("--vulkan", "vulkan")):
         rc = cli_main(["bootstrap", flag, "--dry-run", "--json"])
         assert rc == 0
         raw = capsys.readouterr().out
@@ -183,8 +183,10 @@ class FakeRunner(InstallRunner):
         self.calls.append(("ensure_uv",))
         return False
 
-    def clone_engine(self, repo: str, commit: str, dest: Path) -> bool:
-        self.calls.append(("clone_engine", repo, commit))
+    def clone_engine(
+        self, repo: str, commit: str, dest: Path, submodules: bool = False
+    ) -> bool:
+        self.calls.append(("clone_engine", repo, commit, submodules))
         (dest / ".git").mkdir(parents=True, exist_ok=True)
         return True
 
@@ -193,6 +195,15 @@ class FakeRunner(InstallRunner):
 
     def build_cpp_engine(self, dest: Path, backend: str) -> None:
         self.calls.append(("build_cpp_engine", backend))
+        # Simulate a successful upstream build producing the required binaries
+        for binary in ("ace-lm", "ace-synth"):
+            p = dest / "build" / binary
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(f"fake-{binary}".encode("utf-8"))
+
+    def vulkaninfo_summary(self) -> str | None:
+        self.calls.append(("vulkaninfo_summary",))
+        return None
 
     def download_file(
         self, url: str, dest: Path, sha256: str, expected_bytes: int | None
@@ -349,5 +360,156 @@ def test_rocm_hsa_env_only_when_set(tmp_path: Path, monkeypatch) -> None:
     
     # Should have checked and found the env var set
     assert any(c[0] == "check_hsa_env" and c[1] is True for c in runner.calls)
+
+
+# ---------------------------------------------------------------------------
+# ENG-2/4: bootstrap --vulkan / --cpu via the acestep.cpp C++ engine
+# ---------------------------------------------------------------------------
+
+
+class VulkanRunner(FakeRunner):
+    """vulkaninfo lists llvmpipe first, then a real GPU → expect Vulkan1."""
+
+    def vulkaninfo_summary(self) -> str | None:
+        self.calls.append(("vulkaninfo_summary",))
+        return (
+            "GPU0:\n"
+            "\tapi=vulkan driverID=11\n"
+            "\tdeviceUUID=0x00000000000000000000000000000000 deviceType=CPU deviceName=llvmpipe (LLVM 19.1, Mesa 24.0.0-...)\n"
+            "GPU1:\n"
+            "\tapi=vulkan driverID=3\n"
+            "\tdeviceUUID=0x11111111111111111111111111111111 deviceType=DISCRETE_GPU deviceName=Radeon(TM) Graphics\n"
+        )
+
+
+class NoBuildRunner(FakeRunner):
+    """Build runs but produces no binaries → must fail closed."""
+
+    def build_cpp_engine(self, dest: Path, backend: str) -> None:
+        self.calls.append(("build_cpp_engine", backend))
+
+
+def test_vulkan_builds_cpp_engine_and_selects_real_device(tmp_path: Path) -> None:
+    """ENG-2/4: `bootstrap --vulkan` runs the acestep.cpp build (mocked),
+    produces build/ace-lm + build/ace-synth, records engine_kind=acestep.cpp,
+    and selects the first non-llvmpipe Vulkan device."""
+    media = tmp_path / "media"
+    pins = _make_custom_pins(media)
+    install = tmp_path / "install"
+    runner = VulkanRunner(media)
+
+    res = bootstrap("vulkan", install, pins=pins, runner=runner)
+
+    assert res["ok"] is True
+    assert res["engine_kind"] == "acestep.cpp"
+    assert res["engine_family"] == "cpp"
+    # llvmpipe is GPU0 in the listing; the real GPU is GPU1 → Vulkan1
+    assert res["device"] == "Vulkan1"
+
+    # Acceptance: build/ace-lm and build/ace-synth exist after the build
+    eng = install / "acestep.cpp"
+    assert (eng / "build" / "ace-lm").is_file()
+    assert (eng / "build" / "ace-synth").is_file()
+
+    # C++ path: clone acestep.cpp with submodules, build it; no Python env sync
+    assert any(
+        c[0] == "clone_engine" and "acestep.cpp" in c[1] and c[3] is True
+        for c in runner.calls
+    )
+    assert any(c[0] == "build_cpp_engine" and c[1] == "vulkan" for c in runner.calls)
+    assert any(c[0] == "vulkaninfo_summary" for c in runner.calls)
+    assert not any(c[0] == "sync_engine_env" for c in runner.calls)
+
+    # Recorded state
+    state = json.loads((install / "install_state.json").read_text(encoding="utf-8"))
+    assert state["backend"] == "vulkan"
+    assert state["engine_kind"] == "acestep.cpp"
+    assert state["engine_family"] == "cpp"
+    assert state["device"] == "Vulkan1"
+    assert state["offline_ready"] is True
+
+
+def test_cpu_builds_cpp_engine_and_records_cpu_device(tmp_path: Path) -> None:
+    """ENG-2/4: `bootstrap --cpu` runs the acestep.cpp CPU build (mocked) and
+    records engine_kind=acestep.cpp, device=CPU."""
+    media = tmp_path / "media"
+    pins = _make_custom_pins(media)
+    install = tmp_path / "install"
+    runner = FakeRunner(media)
+
+    res = bootstrap("cpu", install, pins=pins, runner=runner)
+
+    assert res["ok"] is True
+    assert res["engine_kind"] == "acestep.cpp"
+    assert res["engine_family"] == "cpp"
+    assert res["device"] == "CPU"
+    assert any(c[0] == "build_cpp_engine" and c[1] == "cpu" for c in runner.calls)
+    assert (install / "acestep.cpp" / "build" / "ace-lm").is_file()
+    assert (install / "acestep.cpp" / "build" / "ace-synth").is_file()
+
+    state = json.loads((install / "install_state.json").read_text(encoding="utf-8"))
+    assert state["backend"] == "cpu"
+    assert state["engine_kind"] == "acestep.cpp"
+    assert state["device"] == "CPU"
+
+
+def test_vulkan_falls_back_to_vulkan0_without_vulkaninfo(tmp_path: Path) -> None:
+    """ENG-2/4: no vulkaninfo available → default Vulkan0."""
+    media = tmp_path / "media"
+    pins = _make_custom_pins(media)
+    runner = FakeRunner(media)  # vulkaninfo_summary() → None
+
+    res = bootstrap("vulkan", tmp_path / "install", pins=pins, runner=runner)
+
+    assert res["ok"] is True
+    assert res["device"] == "Vulkan0"
+    state = json.loads((tmp_path / "install" / "install_state.json").read_text(encoding="utf-8"))
+    assert state["device"] == "Vulkan0"
+
+
+def test_cpp_build_missing_binaries_fails_closed(tmp_path: Path) -> None:
+    """ENG-2/4: a build that does not produce build/ace-lm + build/ace-synth
+    fails the install and names the missing binaries."""
+    media = tmp_path / "media"
+    pins = _make_custom_pins(media)
+
+    res = bootstrap("vulkan", tmp_path / "install", pins=pins, runner=NoBuildRunner(media))
+
+    assert res["ok"] is False
+    assert any("build/ace-lm" in e for e in res["errors"])
+    assert any("build/ace-synth" in e for e in res["errors"])
+
+
+def test_build_env_excludes_hsa_override(monkeypatch) -> None:
+    """ENG-2/4: HSA_OVERRIDE_GFX_VERSION is a ROCm runtime variable and must not
+    leak into the vulkan/cpu build environment (no HSA env)."""
+    monkeypatch.setenv("HSA_OVERRIDE_GFX_VERSION", "10.3.0")
+    monkeypatch.setenv("MELOS_HSA_OVERRIDE_GFX_VERSION", "10.3.0")
+    env = InstallRunner.build_env()
+    assert "HSA_OVERRIDE_GFX_VERSION" not in env
+    assert env.get("MELOS_HSA_OVERRIDE_GFX_VERSION") == "10.3.0"
+
+
+def test_vulkan_missing_prereq_fails_closed_naming_program_and_package(tmp_path, monkeypatch) -> None:
+    """ENG-2/4: missing build prerequisite (glslc) stops the build, naming the
+    missing program and the package that provides it."""
+    import melos.bootstrap as bmod
+
+    media = tmp_path / "media"
+    pins = _make_custom_pins(media)
+    missing = {"glslc", "vulkaninfo"}
+    monkeypatch.setattr(
+        bmod.shutil, "which", lambda p: None if p in missing else "/usr/bin/ok"
+    )
+    monkeypatch.setattr(
+        bmod.subprocess,
+        "run",
+        lambda *a, **k: type("P", (), {"returncode": 0})(),
+    )
+
+    res = bootstrap("vulkan", tmp_path / "install", pins=pins)
+
+    assert res["ok"] is False
+    assert any("glslc" in e and "shaderc" in e for e in res["errors"])
 
 

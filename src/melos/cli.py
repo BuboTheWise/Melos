@@ -66,6 +66,8 @@ def _cmd_bootstrap(args: argparse.Namespace) -> int:
         backend = "xpu"
     elif args.cpu:
         backend = "cpu"
+    elif args.vulkan:
+        backend = "vulkan"
 
     install_dir = args.install_dir or args.root
     report = bootstrap(
@@ -612,6 +614,7 @@ def build_parser() -> argparse.ArgumentParser:
     bg.add_argument("--rocm", action="store_true", help="Target AMD ROCm backend")
     bg.add_argument("--xpu", action="store_true", help="Target Intel XPU backend")
     bg.add_argument("--cpu", action="store_true", help="Target CPU-only backend")
+    bg.add_argument("--vulkan", action="store_true", help="Target Vulkan backend (acestep.cpp)")
     p_boot.add_argument("--from-media", help="Local offline media root (e.g. PITHOS-MODELS)")
     p_boot.add_argument("--install-dir", help="Target Melos install directory")
     p_boot.add_argument("--root", help="Alias for --install-dir")
@@ -632,7 +635,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument(
         "--device",
         default="auto",
-        choices=["auto", "cuda", "rocm", "xpu", "cpu"],
+        choices=["auto", "cuda", "rocm", "xpu", "cpu", "vulkan"],
         help="Target accelerator device",
     )
     p_run.add_argument("--unload-ollama", action="store_true", help="Unload Ollama models before rendering")
@@ -692,7 +695,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fw.add_argument("--caption", help="Positive-only caption for repaint")
     p_fw.add_argument("--lyrics", help="Lyrics context for repaint")
     p_fw.add_argument("--seed", type=int, default=42)
-    p_fw.add_argument("--device", default="auto", choices=["auto", "cuda", "rocm", "xpu", "cpu"])
+    p_fw.add_argument("--device", default="auto", choices=["auto", "cuda", "rocm", "xpu", "cpu", "vulkan"])
     p_fw.add_argument("--qa", action="store_true", help="Run Tier 1 QA on repaired mix")
     p_fw.add_argument("--vocal-profile", default=DEFAULT_VOCAL_PROFILE)
     p_fw.add_argument("--manifest", action="store_true", help="Write melos-provenance/1 manifest.json")
@@ -714,7 +717,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sw = sub.add_parser("cover-sweep", help="Plan or execute a multi-variant cover sweep.")
     p_sw.add_argument("--job", required=True)
     p_sw.add_argument("--out-dir", help="Output directory for variants, comparison.json, comparison.md")
-    p_sw.add_argument("--device", default="auto", choices=["auto", "cuda", "rocm", "xpu", "cpu"])
+    p_sw.add_argument("--device", default="auto", choices=["auto", "cuda", "rocm", "xpu", "cpu", "vulkan"])
     p_sw.add_argument("--dry-run", action="store_true")
     p_sw.add_argument("--unload-ollama", action="store_true")
     p_sw.add_argument("--json", action="store_true")
@@ -832,7 +835,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_prod.add_argument("--allow-best-effort", action="store_true", help="Export best failing attempt as best_effort.*")
     p_prod.add_argument("--max-trailing-silence-s", type=float, default=3.0)
     p_prod.add_argument("--low-register-reference", help="Reference slice used when remediation swaps the anchor")
-    p_prod.add_argument("--device", default="auto", choices=["auto", "cuda", "rocm", "xpu", "cpu"])
+    p_prod.add_argument("--device", default="auto", choices=["auto", "cuda", "rocm", "xpu", "cpu", "vulkan"])
     p_prod.add_argument("--no-separate", action="store_true", help="Skip stem separation; vocal gates run on the mix")
     p_prod.add_argument("--critic", action="store_true", help="Also run the optional Tier 2 critic")
     resume_group = p_prod.add_mutually_exclusive_group()
@@ -848,7 +851,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tui.add_argument(
         "--device",
         default="auto",
-        choices=["auto", "cuda", "rocm", "xpu", "cpu"],
+        choices=["auto", "cuda", "rocm", "xpu", "cpu", "vulkan"],
         help="Target accelerator device",
     )
     p_tui.add_argument("--max-attempts", type=int, default=3, help="Positive integer forwarded to melos produce")

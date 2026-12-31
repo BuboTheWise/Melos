@@ -18,7 +18,7 @@ from typing import Any, Callable
 
 WORKERS_SCHEMA = "melos-workers/1"
 DEFAULT_ROSTER_PATH = Path.home() / ".hermes" / "melos-workers.json"
-VALID_BACKENDS = frozenset({"cuda", "rocm", "xpu", "cpu"})
+VALID_BACKENDS = frozenset({"cuda", "rocm", "xpu", "cpu", "vulkan"})
 VALID_BUSY_CHECK_TYPES = frozenset({"ollama_ps", "http", "command"})
 
 HttpGetFn = Callable[[str, float], tuple[int, str]]
