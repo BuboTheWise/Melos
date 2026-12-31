@@ -113,11 +113,17 @@ def test_sonic_profile_export_and_import_roundtrip(tmp_path: Path) -> None:
 
 
 def test_cli_verbs_smoke(tmp_path: Path, capsys) -> None:
-    # doctor
+    # doctor — smoke-level: the verb runs without crashing and emits parseable
+    # JSON with the expected report shape. The exit code is provisioning-aware
+    # (0 = ready, 1 = not provisioned, per the fail-closed doctor), and the
+    # pass/fail logic itself is asserted separately in test_doctor.py, so this
+    # smoke test stays environment-agnostic.
     rc = cli_main(["doctor", "--json"])
-    assert rc == 0
+    assert rc in (0, 1)
     doc = json.loads(capsys.readouterr().out)
-    assert doc["ok"] is True
+    assert isinstance(doc.get("checks"), list) and doc["checks"]
+    assert "engine_pin" in doc
+    assert isinstance(doc.get("ok"), bool)
 
     # validate + cover-sweep --dry-run
     job_path = tmp_path / "job.json"

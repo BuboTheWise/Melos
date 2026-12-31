@@ -11,7 +11,7 @@ from typing import Any
 def run_doctor(install_dir: str | Path | None = None) -> dict[str, Any]:
     """Convenience function to run doctor using the workspace path."""
     # Add src to path for testing before importing melos modules
-    src_path = Path("/home/stefan/Projects/melos/src")
+    src_path = Path(__file__).resolve().parent.parent / "src"
     if src_path not in sys.path:
         sys.path.insert(0, str(src_path))
     
@@ -45,7 +45,7 @@ class TestDoctorEnginePresence:
         # Load real pins from workspace  
         orig_path = sys.path.copy()
         try:
-            src_dir = Path("/home/stefan/Projects/melos/src")
+            src_dir = Path(__file__).resolve().parent.parent / "src"
             if src_dir not in sys.path:
                 sys.path.insert(0, str(src_dir))
             

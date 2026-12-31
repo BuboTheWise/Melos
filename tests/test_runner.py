@@ -236,7 +236,7 @@ class MockAceCppBackend:
     """Mock C++ backend that simulates ace-lm + ace-synth binary invocation."""
 
     def __init__(self, *, install_dir: Path | None = None) -> None:
-        self.install_dir = install_dir or Path("/home/stefan/Projects/melos")
+        self.install_dir = install_dir or Path(__file__).resolve().parent.parent
         self.calls: list[EngineRequest] = []
 
     def render(self, request: EngineRequest) -> EngineResult:
