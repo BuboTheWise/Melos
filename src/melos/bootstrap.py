@@ -449,6 +449,14 @@ class InstallRunner:
                 ["uv", "pip", "install", "--python", ".venv", "--no-deps", "-e", "."],
                 cwd=str(engine_dir), check=True,
             )
+            
+            # ENG-6: HSA_OVERRIDE_GFX_VERSION only from env, never hardcoded
+            hsa_override = os.environ.get("MELOS_HSA_OVERRIDE_GFX_VERSION")
+            if hsa_override:
+                subprocess.run(
+                    ["export", "HSA_OVERRIDE_GFX_VERSION=" + hsa_override],
+                    check=True,
+                )
         else:
             # cuda / xpu: `uv sync` resolves torch 2.10.0+cu128 from pyproject.toml
             subprocess.run(["uv", "sync"], cwd=str(engine_dir), check=True)

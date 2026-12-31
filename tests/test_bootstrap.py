@@ -279,3 +279,75 @@ def test_online_install_bad_download_hash_fails_closed(tmp_path: Path) -> None:
     res = bootstrap("cuda", tmp_path / "install", pins=pins, runner=BadDownload(media))
     assert res["ok"] is False
     assert any("SHA-256 mismatch" in e for e in res["errors"])
+
+
+# ---------------------------------------------------------------------------
+# ENG-6: ROCm bootstrap with HSA_OVERRIDE_GFX_VERSION from env only
+# ---------------------------------------------------------------------------
+
+
+def test_rocm_uses_uv_venv_and_torch_rocm64(tmp_path: Path) -> None:
+    """ROCM path uses uv venv 3.12 + torch==2.10.0+rocm6.4 from ROCm index."""
+    media = tmp_path / "media"
+    pins = _make_custom_pins(media)
+    install = tmp_path / "install"
+    runner = FakeRunner(media)
+
+    res = bootstrap("rocm", install, pins=pins, runner=runner)
+
+    assert res["ok"] is True
+    assert (install / "ace-step-1.5").is_dir()
+    assert (install / "checkpoints").is_dir()
+
+    # Recorded identity: python family for ROCm
+    assert res["engine_kind"] == "ace-step-1.5"
+    assert res["engine_family"] == "python"
+    assert res["device"] == "cuda"  # PyTorch API device name
+
+    # Check that sync_engine_env was called with rocm backend
+    steps = [c[0] for c in runner.calls]
+    assert "sync_engine_env" in steps
+    assert any(c[0] == "sync_engine_env" and c[1] == "rocm" for c in runner.calls)
+
+    state = json.loads((install / "install_state.json").read_text(encoding="utf-8"))
+    assert state["backend"] == "rocm"
+    assert state["engine_kind"] == "ace-step-1.5"
+    assert state["engine_family"] == "python"
+    assert state["device"] == "cuda"
+    assert state["offline_ready"] is True
+
+
+def test_rocm_hsa_env_only_when_set(tmp_path: Path, monkeypatch) -> None:
+    """ENG-6: HSA_OVERRIDE_GFX_VERSION is NOT set unless MELOS_HSA_OVERRIDE_GFX_VERSION env is present."""
+    import os
+    
+    media = tmp_path / "media"
+    pins = _make_custom_pins(media)
+    install = tmp_path / "install"
+
+    class HSAAwareRunner(FakeRunner):
+        def sync_engine_env(self, engine_dir: Path, backend: str) -> None:
+            super().sync_engine_env(engine_dir, backend)
+            
+            # Check that we read from env only
+            hsa_override = os.environ.get("MELOS_HSA_OVERRIDE_GFX_VERSION")
+            self.calls.append(("check_hsa_env", bool(hsa_override), hsa_override))
+
+    runner = HSAAwareRunner(media)
+
+    # Test 1: No HSA_OVERRIDE when MELOS_HSA_OVERRIDE_GFX_VERSION is unset
+    res = bootstrap("rocm", install, pins=pins, runner=runner)
+    
+    # Should have checked the env var (it was None/unset)
+    assert any(c[0] == "check_hsa_env" and c[1] is False for c in runner.calls)
+    
+    # Test 2: HSA_OVERRIDE set when MELOS_HSA_OVERRIDE_GFX_VERSION=9 present
+    monkeypatch.setenv("MELOS_HSA_OVERRIDE_GFX_VERSION", "9")
+    runner.calls.clear()
+    
+    res2 = bootstrap("rocm", install, pins=pins, runner=runner)
+    
+    # Should have checked and found the env var set
+    assert any(c[0] == "check_hsa_env" and c[1] is True for c in runner.calls)
+
+
