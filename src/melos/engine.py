@@ -12,7 +12,162 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, 
+
+
+class EngineStatus:
+    """Query the installed ACE-Step 1.5 engine for kind, device, and error codes (ENG-9).
+
+    Returns a dict with engine_kind, device, and error_codes based on the actual hardware.
+    Uses the same engine parsers and device selection logic as AceCppBackend.
+    """
+
+    def __init__(self) -> None:
+        self.install_dir = workspace / "ace-step-1.5" if (workspace / "ace-step-1.5").exists() else Path(default_install_dir())
+
+    def detect_engine_kind(self) -> str:
+        """Detect engine kind based on install path and pinned version."""
+        eng_dir = self.install_dir
+        if not eng_dir.exists():
+            raise RuntimeError("ACE-Step 1.5 installation not found")
+        
+        # Check for build artifacts from ace-cpp or the Python runner
+        build_dir = eng_dir / "build"
+        ace_lm = build_dir / "ace-lm" if build_dir.exists() else None
+        ace_synth = build_dir / "ace-synth" if build_dir.exists() else None
+        
+        # Check pinned version from pins.json
+        try:
+            from melos.bootstrap import load_pins
+            pins = load_pins()
+            engine_info = pins.get("engine", {})
+            name = engine_info.get("name", "ace-step-1.5")
+            commit = engine_info.get("commit", "unknown")
+        except Exception:
+            name = "ace-step-1.5"
+            commit = None
+        
+        return name, str(commit or "pinned")
+
+    def detect_device(self) -> tuple[str, str]:
+        """Detect available GPU devices using the engine venv.
+        
+        Returns (device_type, message). Handles CUDA, ROCm, XPU, and CPU fallback.
+        Uses the same device selection logic as AceCppBackend.resolve_device().
+        """
+        try:
+            from melos.bootstrap import default_install_dir
+            pins = load_pins()
+            engine_name, commit = self.detect_engine_kind()
+            eng_dir = Path(self.install_dir)
+            
+            # Try to use engine venv if available
+            venv_path = eng_dir / ".venv"
+            python_exe = (venv_path / "bin" / "python") if venv_path.exists() else None or sys.executable
+            
+            if python_exe is None:
+                import sys
+                python_exe = sys.executable
+            
+            # Import torch if available in engine context
+            try:
+                import importlib.util
+                if importlib.util.find_spec("torch") is None:
+                    return "cpu", "No torch found on engine, using CPU"
+                import torch
+                
+                # Check for ROCm (AMD GPU)
+                if getattr(torch.version, "hip", None):
+                    return "rocm", f"ROCm detected: {torch.cuda.get_device_name(0) or 'AMD GPU'}"
+                
+                # Check for CUDA (NVIDIA)
+                if torch.cuda.is_available():
+                    device_count = torch.cuda.device_count()
+                    devices = []
+                    for i in range(device_count):
+                        name = torch.cuda.get_device_name(i)
+                        total_mem = torch.cuda.get_device_properties(i).total_memory
+                        devices.append((name, total_mem))
+                    if devices:
+                        return "cuda", f"CUDA {device_count} GPUs: {[d[0][:30] for d in devices]}"
+                    return "cuda", "CUDA available"
+                
+                # Check for XPU
+                xpu = getattr(torch, "xpu", None)
+                if xpu and xpu.is_available():
+                    return "xpu", "XPU (Intel GPU) detected"
+                
+                # Fall back to CPU
+                return "cpu", "No GPU available or torch not installed"
+            except ImportError:
+                return "cpu", "torch not installed, using CPU"
+            except Exception as e:
+                return "cpu", f"Device detection failed: {type(e).__name__}"
+        except Exception as e:
+            return "cpu", f"Engine status check failed: {type(e).__name__}: {str(e)}"
+
+    def get_error_codes(self) -> list[str]:
+        """Query for any active error codes from engine checks.
+        
+        Returns a list of error codes that indicate current engine health issues.
+        Checks include: engine availability, device compatibility, torch installation.
+        """
+        errors = []
+        
+        try:
+            # Check if engine directory exists
+            if not (self.install_dir / "ace-step-1.5").exists():
+                from melos.bootstrap import default_install_dir
+                if not (Path(default_install_dir()) / "ace-step-1.5").exists():
+                    errors.append("ENGINE_MISSING")
+        except Exception:
+            pass
+        
+        try:
+            # Check for torch availability
+            try:
+                import torch
+            except ImportError:
+                errors.append("TORCH_MISSING")
+        except Exception:
+            errors.append("TORCH_ERROR")
+        
+        return errors
+
+    def status(self) -> dict[str, Any]:
+        """Get the complete engine status including kind, device, and error codes.
+        
+        Returns a dict with:
+        - engine_kind: The name of the engine (e.g., "ace-step-1.5")
+        - device: Current active device (cuda, rocm, xpu, cpu)
+        - device_detail: Additional device information
+        - error_codes: List of any error codes detected
+        """
+        try:
+            engine_kind, commit = self.detect_engine_kind()
+            device_type, device_detail = self.detect_device()
+            error_codes = self.get_error_codes()
+            
+            # Build a formatted device string for the TUI
+            device_string = f"{device_type.upper()} {device_detail[:30] if len(device_detail) > 30 else device_detail}"
+            
+            return {
+                "engine_kind": engine_kind,
+                "device": device_string,
+                "error_codes": error_codes if error_codes else [],
+                "status": "healthy" if not error_codes else "degraded",
+                "commit": commit,
+            }
+        except RuntimeError as e:
+            # Handle missing engine gracefully
+            return {
+                "engine_kind": "unknown",
+                "device": "cpu",
+                "error_codes": ["ENGINE_MISSING"],
+                "status": "unavailable",
+                "message": str(e),
+            }
+field
 from pathlib import Path
 from typing import Any, Protocol
 

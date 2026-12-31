@@ -15,7 +15,6 @@ from textual.widgets import DataTable, Footer, ProgressBar, RichLog, Static
 from melos.qa_detail import findings_from_attempt
 from melos.mitos_guide import MelosGuide
 from melos.ui_controller import Controller
-from melos.ui_gpu import format_gpu_vitals, read_gpu_vitals
 from melos.ui_progress import (
     anomaly_alerts,
     format_duration,
@@ -24,6 +23,7 @@ from melos.ui_progress import (
     health_counts,
     parse_engine_progress,
 )
+from melos.engine import EngineStatus
 
 IDLE_HINT = "Idle — press s to start/resume this step, 1-N to switch steps, ? for help"
 
@@ -276,8 +276,10 @@ class MelosApp(MelosGuide, App[None]):
         self.refresh_view()
 
     def _gpu_refresh(self) -> None:
-        text = format_gpu_vitals(read_gpu_vitals())
-        self.query_one("#ui-gpu", Static).update(text)
+        # Use engine_status() for hardware status from Mitos instead of nvidia-smi/rocm-smi
+        eng_status = EngineStatus().status()
+        error_str = ', '.join(eng_status.get('error_codes', [])) if eng_status.get('error_codes') else ''
+        text = f"ENGINE: {eng_status['engine_kind']} | {eng_status['device']}" + (f" | ERROR {error_str}" if error_str else "")
 
     def _consume_logs(self) -> None:
         log = self.query_one("#ui-log", RichLog)
