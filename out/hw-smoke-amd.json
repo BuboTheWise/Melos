@@ -1,0 +1,14 @@
+{
+  "schema": "melos-job/1",
+  "job_id": "smoke-amd-002",
+  "track": "02-amd-rocm",
+  "version": "v2",
+  "mode": "text2music",
+  "caption": "warm acoustic guitar, steady drums, clear alto lead vocal",
+  "bpm": 100,
+  "keyscale": "D minor",
+  "parts": [
+    {"id": "main", "lyrics": "[Verse]\nMorning light across the floor\nOpen windows, open door", "duration_s": 15.0}
+  ],
+  "seeds": [102]
+}
