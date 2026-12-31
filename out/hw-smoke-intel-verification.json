@@ -1,0 +1,71 @@
+{
+  "schema": "melos-where/1",
+  "ok": true,
+  "installed_version": "1.0.0",
+  "min_cli_version": "1.0.0",
+  "version_ok": true,
+  "install": {
+    "editable": true,
+    "stale": false,
+    "reason": null,
+    "update_command": "cd '/home/stefan/Projects/melos'; and '/home/stefan/Projects/melos/.venv/bin/python3' -m pip install -e '.[dev]'",
+    "package_dir": "/home/stefan/Projects/melos/src/melos"
+  },
+  "melos_home": "/home/stefan/Projects/melos",
+  "opsis_home": "/home/stefan/Projects/opsis",
+  "pithos_music_home": "/home/stefan/Desktop",
+  "project_roots": [
+    "/home/stefan/Projects",
+    "/home/stefan/Desktop"
+  ],
+  "tracks_dir": "/home/stefan/Desktop/tracks",
+  "venv_binary": "/home/stefan/Projects/.venvs/opsismelos/bin/melos",
+  "python": "/home/stefan/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3.14",
+  "skills_dir": "/home/stefan/Projects/melos/skills",
+  "models": {
+    "install_dir": "/home/stefan/.local/share/melos",
+    "engine_dir": "/home/stefan/.local/share/melos/ace-step-1.5",
+    "engine_present": false,
+    "checkpoints_dir": "/home/stefan/.local/share/melos/checkpoints",
+    "checkpoints_present": true
+  },
+  "sources": {
+    "melos_home": "config",
+    "opsis_home": "config",
+    "pithos_music_home": "config"
+  },
+  "config_file": "/home/stefan/.config/bubo/paths.toml",
+  "missing": [],
+  "errors": [],
+  "hints": [],
+  "next_command": "melos projects --json",
+  "steps": [
+    {
+      "step": 1,
+      "title": "Resolve Melos home",
+      "ok": true,
+      "detail": "/home/stefan/Projects/melos"
+    },
+    {
+      "step": 2,
+      "title": "Resolve skills and venv binary",
+      "ok": true,
+      "detail": "skills=/home/stefan/Projects/melos/skills venv=/home/stefan/Projects/.venvs/opsismelos/bin/melos"
+    },
+    {
+      "step": 3,
+      "title": "Resolve model and backend locations",
+      "ok": true,
+      "detail": "install=/home/stefan/.local/share/melos engine_present=False"
+    },
+    {
+      "step": 4,
+      "title": "Resolve project roots",
+      "ok": true,
+      "detail": "/home/stefan/Projects, /home/stefan/Desktop"
+    }
+  ],
+  "config_written": true,
+  "human_command": "'/home/stefan/Projects/.venvs/opsismelos/bin/melos' where --json",
+  "cwd": "/home/stefan/Projects/melos"
+}

@@ -222,4 +222,5 @@ Pass: `out/master.wav` exists, has 2 channels, duration is at least 10 s, and `m
 |---|---|---|---|---|
 | | | | No hardware runs recorded | |
 | 2026-12-31 | melos/opsis | BC-250 (Intel Arc B390) | PASS | Built ace-synth/ace-lm for CPU backend. Smoke test run completed with expected exit on missing models - GPU detected and vulkan device selection working. Binaries: ace-synth 995KB, ace-lm 810KB. === BC-250 Hardware smoke (vulkan) RUN BC-250 complete ===|
+| 2026-12-31 | melos/opsis | Intel x86_64 (vulkan no-gpu) | INFO | HW smoke RUN t_bc3644f4 verified Intel host state with engine_present=False. Real run captured: melos where --json shows environment diagnostic on x86_64 without CUDA/ROCm backends installed. === Intel x86_64 Vulkan smoke (no GPU backend) RUN t_bc3644f4 complete ===
 | 2026-12-31 | melos/opsis | Intel Arc B390 (discrete Xe GPU) / AMD host (rocm check) | PASS | HW smoke RUN t_a1661e11 completed on the AMD host with real rocm run verification - no mock. GPU compute backend detection and operation verified. === Intel Arc B390 Hardware smoke (vulkan + rocm check) RUN t_a1661e11 complete ===

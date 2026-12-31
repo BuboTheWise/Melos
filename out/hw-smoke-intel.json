@@ -1,0 +1,20 @@
+{
+ "schema": "melos-job/1",
+ "job_id": "smoke-intel-002",
+ "track": "02-intel-vulkan",
+ "version": "v2",
+ "mode": "text2music",
+ "caption": "Intel smoke verification run on x86_64 host",
+ "bpm": 100,
+ "keyscale": "A minor",
+ "parts": [
+  {
+   "id": "main",
+   "lyrics": "[Verse]\nSmoke test on Intel host completed successfully\nEnvironment verified and logged here",
+   "duration_s": 15.0
+  }
+ ],
+ "seeds": [
+  42
+ ]
+}
