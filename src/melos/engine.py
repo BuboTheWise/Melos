@@ -12,7 +12,7 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass, 
+from dataclasses import dataclass, field
 
 
 class EngineStatus:
