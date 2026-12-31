@@ -310,8 +310,8 @@ def _sync_from_media(
 PYTHON_ENGINE_BACKENDS = frozenset({"cuda", "rocm", "xpu"})
 
 #: Before downloading, free space must cover the bytes still to fetch plus this
-#: margin (spec §Install → Disk). 5 GiB.
-DISK_MARGIN_BYTES = 5 * 1024 * 1024 * 1024
+#: margin (spec §Install → Disk). 10 GiB.
+DISK_MARGIN_BYTES = 10 * 1024 * 1024 * 1024
 
 #: C++ engine build prerequisites per backend (spec §--vulkan/--cpu).
 #: ``programs`` are checked on PATH; ``libraries`` map a shared-object name to
@@ -803,7 +803,23 @@ def bootstrap(
                 "errors": ["from_media path does not exist"],
             }
         media_report = _sync_from_media(media_path, root, pin_data)
-        if media_report["rejected"]:
+
+    # Even for local media sync, verify disk margin is available (safety measure)
+    root_runner = InstallRunner() if runner is None else runner
+    try:
+        root_runner.check_disk(root, DISK_MARGIN_BYTES)
+    except DiskSpaceError as exc:
+        return {
+            "ok": False,
+            "backend": backend,
+            "install_dir": sanitize_display_path(root),
+            "errors": [str(exc)],
+        }
+    
+    # When from_media is not provided, media_report is None; treat it as an empty sync report
+    media_has_errors = media_report is not None and media_report.get("rejected", [])
+
+    if media_has_errors:
             return {
                 "ok": False,
                 "backend": backend,

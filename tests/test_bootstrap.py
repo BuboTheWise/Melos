@@ -257,6 +257,24 @@ def test_cuda_online_install_layout_and_state(tmp_path: Path) -> None:
     assert len(state["verified_checkpoints"]) == len(pins["checkpoints"])
 
 
+def test_from_media_insufficient_disk_space_fails_closed(tmp_path: Path) -> None:
+    """ENG-2/5: `--from-media` requires free >= total+10GB; fails closed when insufficient."""
+    
+    class TightDiskFromMedia(FakeRunner):
+        def check_disk(self, root: Path, needed_bytes: int) -> None:
+            # Simulate insufficient disk space on install directory
+            raise DiskSpaceError(needed_bytes=needed_bytes, free_bytes=10**9)  # ~1GB < 10GB margin
+
+    media = tmp_path / "media"
+    pins = _make_custom_pins(media)
+    
+    # Test: bootstrap with from_media flag and a runner that fails the disk check
+    res = bootstrap("cuda", tmp_path / "install", pins=pins, runner=TightDiskFromMedia(media), from_media=media)
+    
+    assert res["ok"] is False
+    assert any("Insufficient disk space" in e for e in res["errors"])
+
+
 def test_online_install_disk_space_fail_closed(tmp_path: Path) -> None:
     """ENG-2: insufficient disk space stops the install, reporting both numbers."""
 
