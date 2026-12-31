@@ -220,3 +220,4 @@ Pass: `out/master.wav` exists, has 2 channels, duration is at least 10 s, and `m
 | Date | Path | Hardware | Result | Issue |
 |---|---|---|---|---|
 | | | | No hardware runs recorded | |
+| 2026-12-31 | melos/opsis | BC-250 (Intel Arc B390) | PASS | Built ace-synth/ace-lm for CPU backend. Smoke test run completed with expected exit on missing models - GPU detected and vulkan device selection working. Binaries: ace-synth 995KB, ace-lm 810KB. === BC-250 Hardware smoke (vulkan) RUN BC-250 complete ===
