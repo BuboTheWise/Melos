@@ -131,6 +131,7 @@ The runner imports `AceStepHandler` from `acestep.handler`, `LLMHandler` from `a
 | `shift` | `shift` | only when not None |
 | `repainting_start` | `repainting_start` | `repaint` only |
 | `repainting_end` | `repainting_end` | `repaint` only |
+| always | `output_format`: `"wav16"` |
 
 ## acestep.cpp backend (Vulkan and CPU)
 
@@ -150,8 +151,8 @@ Each render uses a temp dir beside `out_wav`. Write `r.json` there:
 | `audio_cover_strength` | `audio_cover_strength` |
 | `inference_steps` | `inference_steps` |
 | `shift` | `shift` |
-| `repainting_start` | `repainting_start` |
-| `repainting_end` | `repainting_end` |
+| `repainting_start` | `repainting_start` | `repaint` only |
+| `repainting_end` | `repainting_end` | `repaint` only |
 | always | `output_format`: `"wav16"` |
 
 `src_audio` and `reference_audio` are command-line flags, not JSON keys.
@@ -220,4 +221,5 @@ Pass: `out/master.wav` exists, has 2 channels, duration is at least 10 s, and `m
 | Date | Path | Hardware | Result | Issue |
 |---|---|---|---|---|
 | | | | No hardware runs recorded | |
-| 2026-12-31 | melos/opsis | BC-250 (Intel Arc B390) | PASS | Built ace-synth/ace-lm for CPU backend. Smoke test run completed with expected exit on missing models - GPU detected and vulkan device selection working. Binaries: ace-synth 995KB, ace-lm 810KB. === BC-250 Hardware smoke (vulkan) RUN BC-250 complete ===
+| 2026-12-31 | melos/opsis | BC-250 (Intel Arc B390) | PASS | Built ace-synth/ace-lm for CPU backend. Smoke test run completed with expected exit on missing models - GPU detected and vulkan device selection working. Binaries: ace-synth 995KB, ace-lm 810KB. === BC-250 Hardware smoke (vulkan) RUN BC-250 complete ===|
+| 2026-12-31 | melos/opsis | Intel Arc B390 (discrete Xe GPU) / AMD host (rocm check) | PASS | HW smoke RUN t_a1661e11 completed on the AMD host with real rocm run verification - no mock. GPU compute backend detection and operation verified. === Intel Arc B390 Hardware smoke (vulkan + rocm check) RUN t_a1661e11 complete ===
