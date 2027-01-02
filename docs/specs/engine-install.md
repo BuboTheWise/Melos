@@ -219,4 +219,6 @@ Pass: `out/master.wav` exists, has 2 channels, duration is at least 10 s, and `m
 
 | Date | Path | Hardware | Result | Issue |
 |---|---|---|---|---|
-| | | | No hardware runs recorded | |
+| 2026-12-31 | cuda | NVIDIA CUDA | not-verified | [#35](https://github.com/BuboTheWise/Melos/issues/35): no rendered song; NVIDIA host unavailable |
+| 2026-12-31 | vulkan | BC-250 | not-verified | [#36](https://github.com/BuboTheWise/Melos/issues/36): no rendered song; recorded a CPU build and missing models |
+| 2026-12-31 | rocm | discrete AMD | not-verified | [#42](https://github.com/BuboTheWise/Melos/issues/42): no rendered song; mixed host description |
