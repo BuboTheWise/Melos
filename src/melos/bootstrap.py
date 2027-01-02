@@ -24,7 +24,12 @@ PINS_SCHEMA = "melos-pins/1"
 VALID_BACKENDS = frozenset({"cuda", "rocm", "xpu", "cpu"})
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
+# SHA-256 of the empty file — a pin carrying it is a placeholder, not a hash.
+EMPTY_FILE_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 DEFAULT_PINS_PATH = Path(__file__).resolve().parent / "pins.json"
+DEFAULT_ENGINE_PINS_PATH = (
+    Path(__file__).resolve().parents[2] / "docs" / "specs" / "engine-pins.json"
+)
 
 
 def default_install_dir() -> Path:
@@ -53,8 +58,20 @@ def load_pins(pins_path: str | Path | None = None) -> dict[str, Any]:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+def _load_engine_manifest() -> dict[str, Any] | None:
+    """Return docs/specs/engine-pins.json when the reviewable source is present."""
+    if not DEFAULT_ENGINE_PINS_PATH.is_file():
+        return None
+    return json.loads(DEFAULT_ENGINE_PINS_PATH.read_text(encoding="utf-8"))
+
+
 def validate_pins(pins: dict[str, Any]) -> list[str]:
-    """Validate pins.json structure, commit/hash formats, and LIC-2 policy."""
+    """Validate pins.json structure, commit/hash formats, and LIC-2 policy.
+
+    Rejects placeholder pins: a sha256 that is the SHA-256 of the empty file
+    (`EMPTY_FILE_SHA256`) is never a real content hash and fails closed.
+    When the reviewable manifest is present, `files` must equal its `files` list.
+    """
     errors: list[str] = []
     if pins.get("schema") != PINS_SCHEMA:
         errors.append(f"pins.schema must be '{PINS_SCHEMA}'")
@@ -73,6 +90,30 @@ def validate_pins(pins: dict[str, Any]) -> list[str]:
             pol = check_model_policy(str(engine.get(key, "")))
             if pol:
                 errors.append(f"pins.engine.{key}: {pol}")
+
+    vulkan_engine = pins.get("vulkan_engine")
+    if not isinstance(vulkan_engine, dict):
+        errors.append("pins.vulkan_engine must be an object")
+    else:
+        for field in ("name", "repo", "commit"):
+            if not vulkan_engine.get(field):
+                errors.append(f"pins.vulkan_engine.{field} is required")
+        commit = str(vulkan_engine.get("commit", ""))
+        if commit and not COMMIT_RE.match(commit):
+            errors.append(f"pins.vulkan_engine.commit '{commit}' is not a valid hex SHA")
+        submodules = vulkan_engine.get("submodules")
+        if not isinstance(submodules, dict) or not submodules.get("ggml"):
+            errors.append("pins.vulkan_engine.submodules.ggml is required")
+        else:
+            ggml = str(submodules.get("ggml", ""))
+            if ggml and not COMMIT_RE.match(ggml):
+                errors.append(
+                    f"pins.vulkan_engine.submodules.ggml '{ggml}' is not a valid hex SHA"
+                )
+        for key in ("name", "repo"):
+            pol = check_model_policy(str(vulkan_engine.get(key, "")))
+            if pol:
+                errors.append(f"pins.vulkan_engine.{key}: {pol}")
 
     backends = pins.get("torch_backends")
     if not isinstance(backends, dict):
@@ -102,11 +143,44 @@ def validate_pins(pins: dict[str, Any]) -> list[str]:
             sha = str(c.get("sha256", ""))
             if sha and not SHA256_RE.match(sha):
                 errors.append(f"checkpoints[{i}].sha256 is not a 64-char hex SHA-256")
+            if sha == EMPTY_FILE_SHA256:
+                errors.append(
+                    f"checkpoints[{i}].sha256 is the empty-file SHA-256 placeholder, not a real hash"
+                )
 
             for key in ("id", "model_id", "filename"):
                 pol = check_model_policy(str(c.get(key, "")))
                 if pol:
                     errors.append(f"checkpoints[{i}].{key}: {pol}")
+
+    files = pins.get("files")
+    if not isinstance(files, list) or not files:
+        errors.append("pins.files must be a non-empty list")
+    else:
+        seen_paths: set[str] = set()
+        for i, f in enumerate(files):
+            path = str(f.get("path", ""))
+            if not path:
+                errors.append(f"files[{i}].path is required")
+            elif path in seen_paths:
+                errors.append(f"duplicate files[{i}].path '{path}'")
+            seen_paths.add(path)
+
+            sha = str(f.get("sha256", ""))
+            if not SHA256_RE.match(sha):
+                errors.append(f"files[{i}].sha256 is not a 64-char hex SHA-256")
+            elif sha == EMPTY_FILE_SHA256:
+                errors.append(
+                    f"files[{i}].sha256 is the empty-file SHA-256 placeholder, not a real hash"
+                )
+
+            size = f.get("bytes")
+            if not isinstance(size, int) or size <= 0:
+                errors.append(f"files[{i}].bytes must be a positive integer")
+
+        manifest = _load_engine_manifest()
+        if manifest is not None and files != manifest.get("files"):
+            errors.append("pins.files differs from docs/specs/engine-pins.json")
 
     return errors
 
